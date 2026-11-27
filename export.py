@@ -4,7 +4,7 @@
     python3 export.py 36氪 --pages 1 --limit 5 --full-text          # 只算钱，不调用
     python3 export.py 36氪 --pages 1 --limit 5 --full-text --yes    # 真跑
 
-Python 3.9+，只用标准库。Key 放在环境变量 DATAXAPI_API_KEY。
+Python 3.9+，只用标准库。Key 放在环境变量 DATAXAPI_API_KEY，或复制 .env.example 成 .env 填进去。
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from urllib.request import Request, urlopen
 
 API = "https://api.dataxapi.com/v1/"
 SOURCE = "gh-wechat-article-export"
-SIGN_UP = f"https://dataxapi.com/zh/signin/?button={SOURCE}"
+SIGN_UP = f"https://dataxapi.com/zh/signin/?ref={SOURCE}"
 PRICE = Decimal("0.02")  # 这三个接口都是每次 $0.02，现价见 https://dataxapi.com/prices.json
 DEFAULT_PER_PAGE = 20  # 没给 --limit 时，每页算 20 篇封顶，这样“最多花多少”是真的
 CHINA = timezone(timedelta(hours=8))
@@ -66,6 +66,16 @@ class Api:
                 self.failed += 1
                 raise ApiError(f"连不上接口：{error}") from error
         raise AssertionError
+
+
+def load_env(path: Path) -> None:
+    """读脚本旁边的 .env（KEY=VALUE 一行一个），已经设了的环境变量优先。"""
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        name, sep, value = line.strip().partition("=")
+        if sep and name and not name.startswith("#"):
+            os.environ.setdefault(name.strip(), value.strip().strip('"').strip("'"))
 
 
 def resolve(api: Api, account: str) -> tuple[str, str]:
@@ -187,6 +197,7 @@ def main() -> int:
         print("这次没有调用任何接口。确认后加 --yes 再跑。")
         return 0
 
+    load_env(Path(__file__).with_name(".env"))
     key = os.environ.get("DATAXAPI_API_KEY")
     if not key:
         print(f"缺 DATAXAPI_API_KEY。到这里注册领 Key，可免费试用：{SIGN_UP}", file=sys.stderr)
