@@ -123,6 +123,16 @@ def markdown(item: dict, account: str, body: str | None) -> str:
     ])
 
 
+def save_index(index: Path, rows: dict[str, dict]) -> None:
+    """先写临时文件再换上去，写到一半断了也不会弄坏原来的目录。"""
+    draft = index.with_name(index.name + ".tmp")
+    with draft.open("w", encoding="utf-8-sig", newline="") as saved:  # 带 BOM，Excel 打开中文不乱码
+        writer = csv.DictWriter(saved, COLUMNS)
+        writer.writeheader()
+        writer.writerows(sorted(rows.values(), key=lambda row: row["发布时间"], reverse=True))
+    os.replace(draft, index)
+
+
 def export(api: Api, account: str, pages: int, limit: int, full_text: bool, out: Path) -> None:
     account_id, name = resolve(api, account)
     folder = out / re.sub(r'[\\/:*?"<>|\s]+', "_", name)
@@ -162,16 +172,14 @@ def export(api: Api, account: str, pages: int, limit: int, full_text: bool, out:
             target = old["文件"] if old else file_name(item.get("title"), published, taken)
             (folder / target).write_text(markdown(item, name, body), encoding="utf-8")
             rows[mark] = {"发布时间": published, "标题": item.get("title") or "", "链接": item.get("url") or "", "摘要": item.get("text") or "", "全文": "有" if body else "无", "文件": target, "编号": mark}
+            save_index(index, rows)  # 每存一篇就记一次，中途断了，记下的全文重跑不再取
             fresh += 1
         page = answer.get("page") or {}
         cursor = page.get("next_cursor")
         if fresh + kept >= limit or not page.get("has_more") or not cursor:
             break
 
-    with index.open("w", encoding="utf-8-sig", newline="") as saved:  # 带 BOM，Excel 打开中文不乱码
-        writer = csv.DictWriter(saved, COLUMNS)
-        writer.writeheader()
-        writer.writerows(sorted(rows.values(), key=lambda row: row["发布时间"], reverse=True))
+    save_index(index, rows)
     label = name if name == account_id else f"{name}（{account_id}）"
     print(f"{label}：新存 {fresh} 篇，已有不重取 {kept} 篇 → {folder}/")
 
