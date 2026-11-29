@@ -57,6 +57,25 @@ class ExportTest(unittest.TestCase):
             self.assertEqual(len(list((Path(folder) / "gh_test").glob("*.md"))), 5)
             self.assertFalse((Path(folder) / "gh_test" / "index.csv.tmp").exists())
 
+    def test_an_article_without_text_is_paid_for_once_and_a_failed_one_is_tried_again(self):
+        class Fake:
+            def __init__(self, fail=False):
+                self.asked, self.fail = [], fail
+
+            def call(self, capability, **params):
+                if capability == "wechat_mp.accounts.articles.list":
+                    return {"data": {"items": [{"id": n, "title": n, "url": n, "published_at": "2026-11-27T00:03:00Z"} for n in ("text", "pictures", "fails")]}, "page": {}}
+                self.asked.append(params["url"])
+                if params["url"] == "fails" and self.fail:
+                    raise export.ApiError("没取到")
+                return {"data": {"item": {"text": "" if params["url"] == "pictures" else "正文"}}}
+
+        with tempfile.TemporaryDirectory() as folder:
+            first, second, third = Fake(fail=True), Fake(), Fake()
+            for api in (first, second, third):
+                export.export(api, "gh_test", 1, 3, True, Path(folder))
+            self.assertEqual((first.asked, second.asked, third.asked), (["text", "pictures", "fails"], ["fails"], []))
+
     def test_without_yes_nothing_is_called(self):
         env = {k: v for k, v in os.environ.items() if k != "DATAXAPI_API_KEY"}
         run = subprocess.run([sys.executable, str(ROOT / "export.py"), "36氪", "--limit", "5", "--full-text"], capture_output=True, text=True, env=env)

@@ -29,6 +29,7 @@ SIGN_UP = f"https://dataxapi.com/zh/signin/?ref={SOURCE}"
 PRICE = Decimal("0.02")  # 这三个接口都是每次 $0.02，现价见 https://dataxapi.com/prices.json
 DEFAULT_PER_PAGE = 20  # 没给 --limit 时，每页算 20 篇封顶，这样“最多花多少”是真的
 CHINA = timezone(timedelta(hours=8))
+NO_TEXT = "没有文字"  # 付费取过了，文章本身没有文字（比如只有图片），重跑也不再取
 COLUMNS = ["发布时间", "标题", "链接", "摘要", "全文", "文件", "编号"]
 
 
@@ -158,20 +159,21 @@ def export(api: Api, account: str, pages: int, limit: int, full_text: bool, out:
             # 同一篇文章每次返回的链接可能不同，认文章编号。
             mark = str(item.get("id") or item.get("url"))
             old = rows.get(mark)
-            # 重跑不重复花钱：已经有全文的文章不再取。
-            if old and (old["全文"] == "有" or not full_text):
+            # 重跑不重复花钱：取过全文的不再取，包括取到了、但文章本身没有文字的。
+            if old and (old["全文"] in ("有", NO_TEXT) or not full_text):
                 kept += 1
                 continue
-            body = None
+            body, state = None, "无"
             if full_text and item.get("url"):
                 try:
                     body = api.call("wechat_mp.articles.get", url=item["url"])["data"]["item"].get("text")
+                    state = "有" if body else NO_TEXT
                 except ApiError as error:
                     print(f"  《{item.get('title')}》没取到全文，先存摘要：{error}", file=sys.stderr)
             published = china_time(item.get("published_at"))
             target = old["文件"] if old else file_name(item.get("title"), published, taken)
             (folder / target).write_text(markdown(item, name, body), encoding="utf-8")
-            rows[mark] = {"发布时间": published, "标题": item.get("title") or "", "链接": item.get("url") or "", "摘要": item.get("text") or "", "全文": "有" if body else "无", "文件": target, "编号": mark}
+            rows[mark] = {"发布时间": published, "标题": item.get("title") or "", "链接": item.get("url") or "", "摘要": item.get("text") or "", "全文": state, "文件": target, "编号": mark}
             save_index(index, rows)  # 每存一篇就记一次，中途断了，记下的全文重跑不再取
             fresh += 1
         page = answer.get("page") or {}
