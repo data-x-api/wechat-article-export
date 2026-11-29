@@ -118,6 +118,7 @@ gh_240fbf8b33e4：新存或补全 0 篇，已有不重取 2 篇 → export/gh_24
 | `--limit N` | 页数 × 20 | 每个号最多导出几篇，这也是“最多花多少”的封顶 |
 | `--full-text` | 关 | 每篇多调一次取全文 |
 | `--stats` | 关 | 每篇多调一次，取阅读、点赞、分享、收藏、评论数 |
+| `--lang en` | `zh` | 提示、表头和 Markdown 里的标签换成英文，文章内容不翻译。已有的中文导出可以直接换成英文，取过的不再取 |
 | `--out DIR` | `export` | 导出目录 |
 | `--yes` | 关 | 确认花费，真正运行 |
 
@@ -139,4 +140,6 @@ gh_240fbf8b33e4：新存或补全 0 篇，已有不重取 2 篇 → export/gh_24
 
 ## English
 
-Export a WeChat Official Account's past articles to Markdown files and a CSV index, by account name or `gh_` ID. No QR login, no admin account, no cookies. One Python 3.9+ script with no dependencies; it prints the most a run can cost and calls nothing until you add `--yes`. Add `--stats` for each article's reads, likes, shares, saves and comment count. Each call is $0.02. A call that could not be completed is free; one that finds the article deleted, the account without articles or no such account is charged. Text and counts already saved are not fetched again. Install as an agent skill with `npx skills add data-x-api/wechat-article-export`, or run the script. Needs a [DataXAPI key](https://dataxapi.com/signin/?ref=gh-wechat-article-export) in `DATAXAPI_API_KEY`. Unofficial; public articles only, for personal research.
+**Full instructions in English: [README.en.md](README.en.md).** Add `--lang en` for English messages, column names and Markdown labels.
+
+Export a WeChat Official Account's past articles to Markdown files and a CSV index, by account name or `gh_` ID. No QR login, no admin account, no cookies. One Python 3.9+ script with no dependencies; it prints the most a run can cost and calls nothing until you add `--yes`. Add `--stats` for each article's reads, likes, shares, saves and comment count. Each call is $0.02. A call that could not be completed is free; one that finds the article deleted, the account without articles or no such account is charged. Text and counts already saved are not fetched again. Install as an agent skill with `npx skills add data-x-api/wechat-article-export`, or run the script. Needs a [DataXAPI key](https://dataxapi.com/signin/?ref=gh-wechat-article-export-en) in `DATAXAPI_API_KEY`. Unofficial; public articles only, for personal research.

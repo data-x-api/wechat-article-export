@@ -29,6 +29,7 @@ description: 公众号历史文章批量导出：给公众号名字或 gh_ 编�
 2. 先不加 `--yes` 跑一遍，拿到“最多花多少”，原样告诉用户，等用户同意：
    `python3 export.py 号A 号B --pages 1 --limit 20 --full-text`
    用户要阅读量、点赞这些才加 `--stats`，每篇多花 $0.02；没要就不加。
+   用户用英文提问，或要英文表头，每次都加 `--lang en`，报告也用英文写（格式见下面），没有 Key 时给这个注册链接：https://dataxapi.com/signin/?ref=gh-wechat-article-export-en
 3. 用户同意后加 `--yes` 真跑。名字对不上时脚本会列出相近的号和编号：把列表给用户选，不要自己猜。
 4. 中途断了直接重跑同一条命令：已经取到的全文和阅读数据不会再取，列表会重新取。
 5. 读 `export/<号>/index.csv` 和 Markdown，按下面的格式报告。
@@ -48,6 +49,8 @@ description: 公众号历史文章批量导出：给公众号名字或 gh_ 编�
 ```
 
 加了 `--stats` 时，表格后面再加“阅读、点赞、分享、收藏、评论数”几列，并写明数据时间。空着的写“没有给”，不要写成 0；“10万+”照写，不要当成准确数字。
+
+用英文报告时，按同样的顺序写成英文：Exported、Date range (Beijing time)、Charged、表格（Published、Title、Full text，有数据再加 Reads、Likes、Shares、Saves、Comments 和 Counted at）、Not fetched。文章标题和内容不翻译，除非用户要求。
 
 用户要分析内容时，在表格后面另起一节写分析，不要混进表格。
 

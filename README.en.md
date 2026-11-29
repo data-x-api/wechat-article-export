@@ -1,0 +1,92 @@
+# Export WeChat Official Account articles to Markdown and CSV
+
+Export a WeChat Official Account's past articles without logging in, by the account's exact name or its `gh_` ID. No QR code, no Official Account of your own, no cookies. You get one Markdown file per article and a CSV index that opens in Excel, with read and like counts if you want them.
+
+It is one Python script (3.9 or later) with nothing to install, and an agent skill for Claude Code, Codex, Cursor and others. Articles stay in their original language; everything the script writes around them is in English with `--lang en`.
+
+[中文说明](README.md)
+
+## Start
+
+```bash
+git clone https://github.com/data-x-api/wechat-article-export && cd wechat-article-export
+python3 export.py gh_240fbf8b33e4 --limit 3 --full-text --lang en          # prints the most it can cost, calls nothing
+```
+
+To run it you need a DataXAPI key: [sign up](https://dataxapi.com/signin/?ref=gh-wechat-article-export-en) (free to try), then `cp .env.example .env` and put the key in it, or `export DATAXAPI_API_KEY=dx_...`. Add `--yes` to run:
+
+```bash
+python3 export.py gh_240fbf8b33e4 --limit 3 --full-text --lang en --yes
+```
+
+As an agent skill: `npx skills add data-x-api/wechat-article-export`, then ask for example "Export the last 3 articles of gh_240fbf8b33e4 in English, and tell me the most it can cost first".
+
+## What you get
+
+```text
+export/gh_240fbf8b33e4/
+├── index.csv      # published, title, URL, summary, full text (yes / no / no text / deleted), file, ID
+└── 2026-11-29_….md
+```
+
+Each Markdown file starts with the title, the account, when it was published (Beijing time) and the original link, followed by the text. Images are not downloaded.
+
+With `--stats`, `index.csv` also has reads, likes, shares, saves, the comment count and when they were counted. WeChat shows no exact number above 100,000 reads, so the file says `100000+`. A count that is not given is left empty, never written as 0.
+
+## A real run
+
+29 November 2026, 1 page of the list and 3 full texts:
+
+```text
+$ python3 export.py gh_240fbf8b33e4 --limit 3 --full-text --lang en --yes
+At most $0.08: accounts 1; for each, list pages up to 1, full texts up to 3. $0.02 a call. A call that could not be completed is free; an answer that the article is deleted or that there is nothing is charged.
+gh_240fbf8b33e4: 3 saved or completed, 0 already there and not fetched again -> export/gh_240fbf8b33e4/
+Calls: 4, of which not answered with data: 0. Charged: $0.0800
+```
+
+## What it costs
+
+Every call is $0.02. [Current prices](https://dataxapi.com/prices.json)
+
+| What | Calls |
+|---|---|
+| Find the `gh_` ID from a name (give the ID and it is skipped) | 1 per account |
+| List of articles | 1 per page; a page usually has about 10 articles, sometimes more |
+| Full text (`--full-text`) | 1 per article |
+| Counts (`--stats`) | 1 per article |
+
+A call that could not be completed is free. An answer that the article is deleted, that the account has no articles, or that no account has that name is charged.
+
+For example, up to 20 full texts over 2 pages of the list cost at most **$0.44** with a `gh_` ID or **$0.46** with a name. Counts for the same 20 articles add at most $0.40. The script prints the most a run can cost before it calls anything.
+
+**Running it again:** text and counts you already have are not fetched again, and each is recorded as soon as it arrives. If a run is stopped, run the same command again: only the call that was under way may be paid for twice, and the list is always read again. You can also switch an earlier export between Chinese and English; the column names change and nothing you have is fetched again.
+
+## Options
+
+| Option | Default | |
+|---|---|---|
+| accounts | required | Exact names or `gh_` IDs, one or more. If no name matches exactly, the script lists close ones and does not guess |
+| `--pages N` | 1 | Most pages of the list to read per account, newest first |
+| `--limit N` | pages × 20 | Most articles per account |
+| `--full-text` | off | Get the full text, one more call per article |
+| `--stats` | off | Get reads, likes, shares, saves and the comment count, one more call per article. Counts already saved are not updated; for new ones, export to another `--out` folder |
+| `--out DIR` | `export` | Where to save |
+| `--lang en` | `zh` | Write the messages, column names and Markdown labels in English |
+| `--yes` | off | Accept the cost and run |
+
+## Questions
+
+**How do I export a WeChat Official Account's articles without logging in?** Give the script the account's exact name or `gh_` ID. It gets the articles through an API with your DataXAPI key, so it needs no WeChat login, QR code or Official Account of yours.
+
+**How far back can I go?** Articles are listed from newest to oldest. Raise `--pages` to go further back. The script stops at `--limit`, or when there are no more pages.
+
+**Can I get the full text of one article from its URL?** This script exports by account. For a single URL, call the [article API](https://dataxapi.com/apis/wechat_mp/articles/get/?ref=gh-wechat-article-export-en) directly.
+
+**Can I use the API instead of the script?** Yes: [list an account's articles](https://dataxapi.com/apis/wechat_mp/accounts/articles/list/?ref=gh-wechat-article-export-en), [get an article's text](https://dataxapi.com/apis/wechat_mp/articles/get/?ref=gh-wechat-article-export-en), [get its counts](https://dataxapi.com/apis/wechat_mp/articles/metrics/?ref=gh-wechat-article-export-en), and [find an account by name](https://dataxapi.com/apis/wechat/accounts/search/?ref=gh-wechat-article-export-en).
+
+## Notes
+
+- This is an example project by [DataXAPI](https://dataxapi.com/?ref=gh-wechat-article-export-en). It is not affiliated with WeChat or Tencent.
+- Public articles only, for personal research and reference. Ask the author before republishing an article or using it commercially.
+- Offline tests: `python3 -m unittest discover tests`
+- Questions: open an issue or write to support@dataxapi.com. MIT License.

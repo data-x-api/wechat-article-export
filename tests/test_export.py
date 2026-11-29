@@ -127,6 +127,78 @@ class ExportTest(unittest.TestCase):
         run = subprocess.run([sys.executable, str(ROOT / "export.py"), "gh_x", "--limit", "5", "--full-text", "--stats"], capture_output=True, text=True, env=env)
         self.assertIn("最多花 $0.22", run.stdout)
 
+    def test_changing_the_language_pays_for_nothing_again_and_changes_back(self):
+        class Fake:
+            def __init__(self):
+                self.asked = []
+
+            def call(self, capability, **params):
+                if capability == "wechat_mp.accounts.articles.list":
+                    return {"data": {"items": [{"id": n, "title": n, "url": n, "published_at": "2026-11-27T00:03:00Z"} for n in ("text", "pictures", "gone", "big", "lost")]}, "page": {}}
+                self.asked.append((capability.rsplit(".", 1)[1], params["url"]))
+                if params["url"] == "gone" or (params["url"] == "lost" and capability == "wechat_mp.articles.metrics"):
+                    raise export.ApiError("gone", gone=True)
+                if capability == "wechat_mp.articles.get":
+                    return {"data": {"item": {"text": "" if params["url"] == "pictures" else "正文"}}}
+                if params["url"] == "big":
+                    return {"data": {"item": {"metrics": {"views": 100001}, "approximate": [{"field": "metrics.views", "kind": "lower_bound"}]}}}
+                return {"data": {"item": {"metrics": {"views": 5}}}}
+
+        with tempfile.TemporaryDirectory() as folder:
+            index, files = Path(folder) / "gh_test" / "index.csv", lambda: sorted(p.name for p in (Path(folder) / "gh_test").iterdir())
+            first, english, back = Fake(), Fake(), Fake()
+            export.export(first, "gh_test", 1, 5, True, Path(folder), True)
+            chinese, names = index.read_text(encoding="utf-8-sig"), files()
+            with mock.patch.object(export, "LANG", "en"):
+                export.export(english, "gh_test", 1, 5, True, Path(folder), True)
+                with index.open(encoding="utf-8-sig", newline="") as saved:
+                    rows = {row["ID"]: row for row in export.csv.DictReader(saved)}
+            self.assertEqual(index.read_text(encoding="utf-8-sig").splitlines()[0], ",".join(export.ENGLISH_COLUMNS.values()))
+            self.assertEqual([rows[n]["Full text"] for n in ("text", "pictures", "gone")], ["yes", "no text", "deleted"])
+            self.assertEqual(rows["big"]["Reads"], "100000+")
+            self.assertTrue(rows["lost"]["Counted at (Beijing time)"].endswith(" not found"))
+            self.assertNotRegex(index.read_text(encoding="utf-8-sig"), "[\u4e00-\u9fff]")
+            export.export(back, "gh_test", 1, 5, True, Path(folder), True)
+            self.assertEqual(index.read_text(encoding="utf-8-sig"), chinese)
+            self.assertEqual((len(first.asked), english.asked, back.asked, files()), (9, [], [], names))
+
+    def test_english_calls_carry_their_own_source_and_english_errors(self):
+        sent = []
+
+        def answer(request, timeout):
+            sent.append(request.get_header("X-source"))
+            raise export.HTTPError("u", 404, "", {}, io.BytesIO(b'{"code": "unknown", "charged": false, "message": "in English", "message_zh": "zh"}'))
+
+        for lang, label, message in (("zh", "gh-wechat-article-export", "zh"), ("en", "gh-wechat-article-export-en", "in English")):
+            with mock.patch.object(export, "LANG", lang), mock.patch.object(export, "urlopen", answer):
+                with self.assertRaises(export.ApiError) as raised:
+                    export.Api("key").call("wechat_mp.articles.get", url="x")
+            self.assertEqual((sent[-1], str(raised.exception)), (label, message))
+
+    def test_everything_an_english_run_prints_is_in_english(self):
+        env = {k: v for k, v in os.environ.items() if k != "DATAXAPI_API_KEY"}
+        with tempfile.TemporaryDirectory() as folder:
+            alone = Path(folder) / "export.py"  # 旁边没有 .env
+            alone.write_text((ROOT / "export.py").read_text(encoding="utf-8"), encoding="utf-8")
+            for extra, code, words in (([], 0, "At most $0.08"), (["--yes"], 2, "signin/?ref=gh-wechat-article-export-en"), (["--limit", "0"], 2, "must be at least 1")):
+                run = subprocess.run([sys.executable, str(alone), "gh_x", "--limit", "3", "--full-text", "--lang", "en", *extra], capture_output=True, text=True, env=env)
+                self.assertEqual(run.returncode, code)
+                self.assertIn(words, run.stdout + run.stderr)
+                self.assertNotRegex(run.stdout + run.stderr, "[\u4e00-\u9fff]")
+        article = {"title": None, "url": "u", "published_at": "2026-11-27T00:03:00Z"}
+        with mock.patch.object(export, "LANG", "en"):
+            self.assertNotRegex(export.markdown(article, "gh_x", "body") + export.file_name(None, "", set()), "[\u4e00-\u9fff]")
+
+    def test_a_name_that_is_not_exact_is_not_guessed(self):
+        class Fake:
+            def call(self, capability, **params):
+                return {"data": {"items": [{"name": "Near", "id": "gh_1"}]}}
+
+        for lang, words in (("zh", "相近的：Near（gh_1）。"), ("en", "Close ones: Near (gh_1).")):
+            with mock.patch.object(export, "LANG", lang), self.assertRaises(export.ApiError) as raised:
+                export.resolve(Fake(), "Nea")
+            self.assertIn(words, str(raised.exception))
+
     def test_without_yes_nothing_is_called(self):
         env = {k: v for k, v in os.environ.items() if k != "DATAXAPI_API_KEY"}
         run = subprocess.run([sys.executable, str(ROOT / "export.py"), "36氪", "--limit", "5", "--full-text"], capture_output=True, text=True, env=env)
