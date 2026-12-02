@@ -52,7 +52,7 @@ export/36氪/
 
 ## 花多少钱
 
-每次调用 $0.02。没查成不扣费；查到文章已删除、公众号没有文章或没有搜到公众号，也算一次。
+每次调用 $0.02，没查成不扣费。
 
 | 做什么 | 调用次数 |
 |---|---|
@@ -73,17 +73,17 @@ export/36氪/
 
 ```text
 $ python3 export.py gh_240fbf8b33e4 --limit 1 --full-text --yes
-最多花 $0.04：1 个号，每个最多 1 页、1 篇全文，每次调用 $0.02；没查成不扣费，查到文章已删除或没有结果也算一次
+最多花 $0.04：1 个号，每个最多 1 页、1 篇全文，每次调用 $0.02；没查成不扣费
 gh_240fbf8b33e4：新存或补全 1 篇，已有不重取 0 篇 → export/gh_240fbf8b33e4/
 调用 2 次，其中没取到 0 次，实际扣费 $0.0400
 
 $ python3 export.py gh_240fbf8b33e4 --limit 2 --full-text --stats --yes     # 第 1 篇只补阅读数据，不再取全文
-最多花 $0.10：1 个号，每个最多 1 页、2 篇全文、2 篇的阅读数据，每次调用 $0.02；没查成不扣费，查到文章已删除或没有结果也算一次
+最多花 $0.10：1 个号，每个最多 1 页、2 篇全文、2 篇的阅读数据，每次调用 $0.02；没查成不扣费
 gh_240fbf8b33e4：新存或补全 2 篇，已有不重取 0 篇 → export/gh_240fbf8b33e4/
 调用 4 次，其中没取到 0 次，实际扣费 $0.0800
 
 $ python3 export.py gh_240fbf8b33e4 --limit 2 --full-text --stats --yes     # 再跑一遍：只取列表
-最多花 $0.10：1 个号，每个最多 1 页、2 篇全文、2 篇的阅读数据，每次调用 $0.02；没查成不扣费，查到文章已删除或没有结果也算一次
+最多花 $0.10：1 个号，每个最多 1 页、2 篇全文、2 篇的阅读数据，每次调用 $0.02；没查成不扣费
 gh_240fbf8b33e4：新存或补全 0 篇，已有不重取 2 篇 → export/gh_240fbf8b33e4/
 调用 1 次，其中没取到 0 次，实际扣费 $0.0200
 ```
@@ -142,4 +142,4 @@ gh_240fbf8b33e4：新存或补全 0 篇，已有不重取 2 篇 → export/gh_24
 
 **Full instructions in English: [README.en.md](README.en.md).** Add `--lang en` for English messages, column names and Markdown labels.
 
-Export a WeChat Official Account's past articles to Markdown files and a CSV index, by account name or `gh_` ID. No QR login, no admin account, no cookies. One Python 3.9+ script with no dependencies; it prints the most a run can cost and calls nothing until you add `--yes`. Add `--stats` for each article's reads, likes, shares, saves and comment count. Each call is $0.02. A call that could not be completed is free; one that finds the article deleted, the account without articles or no such account is charged. Text and counts already saved are not fetched again. Install as an agent skill with `npx skills add data-x-api/wechat-article-export`, or run the script. Needs a [DataXAPI key](https://dataxapi.com/signin/?ref=gh-wechat-article-export-en) in `DATAXAPI_API_KEY`. Unofficial; public articles only, for personal research.
+Export a WeChat Official Account's past articles to Markdown files and a CSV index, by account name or `gh_` ID. No QR login, no admin account, no cookies. One Python 3.9+ script with no dependencies; it prints the most a run can cost and calls nothing until you add `--yes`. Add `--stats` for each article's reads, likes, shares, saves and comment count. Each call is $0.02. A call that could not be completed is free. Text and counts already saved are not fetched again. Install as an agent skill with `npx skills add data-x-api/wechat-article-export`, or run the script. Needs a [DataXAPI key](https://dataxapi.com/signin/?ref=gh-wechat-article-export-en) in `DATAXAPI_API_KEY`. Unofficial; public articles only, for personal research.

@@ -39,7 +39,7 @@ With `--stats`, `index.csv` also has reads, likes, shares, saves, the comment co
 
 ```text
 $ python3 export.py gh_240fbf8b33e4 --limit 3 --full-text --lang en --yes
-At most $0.08: accounts 1; for each, list pages up to 1, full texts up to 3. $0.02 a call. A call that could not be completed is free; an answer that the article is deleted or that there is nothing is charged.
+At most $0.08: accounts 1; for each, list pages up to 1, full texts up to 3. $0.02 a call. A call that could not be completed is free.
 gh_240fbf8b33e4: 3 saved or completed, 0 already there and not fetched again -> export/gh_240fbf8b33e4/
 Calls: 4, of which not answered with data: 0. Charged: $0.0800
 ```
@@ -55,7 +55,7 @@ Every call is $0.02. [Current prices](https://dataxapi.com/prices.json)
 | Full text (`--full-text`) | 1 per article |
 | Counts (`--stats`) | 1 per article |
 
-A call that could not be completed is free. An answer that the article is deleted, that the account has no articles, or that no account has that name is charged.
+A call that could not be completed is free.
 
 For example, up to 20 full texts over 2 pages of the list cost at most **$0.44** with a `gh_` ID or **$0.46** with a name. Counts for the same 20 articles add at most $0.40. The script prints the most a run can cost before it calls anything.
 

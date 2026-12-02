@@ -290,10 +290,10 @@ def main() -> int:
     print(say(
         f"最多花 ${most:.2f}：{len(args.accounts)} 个号，每个最多 {args.pages} 页"
         + (f"、{articles} 篇全文" if args.full_text else "") + (f"、{articles} 篇的阅读数据" if args.stats else "")
-        + f"，每次调用 ${PRICE}；没查成不扣费，查到文章已删除或没有结果也算一次",
+        + f"，每次调用 ${PRICE}；没查成不扣费",
         f"At most ${most:.2f}: accounts {len(args.accounts)}; for each, list pages up to {args.pages}"
         + (f", full texts up to {articles}" if args.full_text else "") + (f", counts for up to {articles}" if args.stats else "")
-        + f". ${PRICE} a call. A call that could not be completed is free; an answer that the article is deleted or that there is nothing is charged.",
+        + f". ${PRICE} a call. A call that could not be completed is free.",
     ))
     if not args.yes:
         print(say("这次没有调用任何接口。确认后加 --yes 再跑。", "Nothing was called. To run it, add --yes."))
