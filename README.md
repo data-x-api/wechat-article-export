@@ -143,3 +143,32 @@ gh_240fbf8b33e4：新存或补全 0 篇，已有不重取 2 篇 → export/gh_24
 **Full instructions in English: [README.en.md](README.en.md).** Add `--lang en` for English messages, column names and Markdown labels.
 
 Export a WeChat Official Account's past articles to Markdown files and a CSV index, by account name or `gh_` ID. No QR login, no admin account, no cookies. One Python 3.9+ script with no dependencies; it prints the most a run can cost and calls nothing until you add `--yes`. Add `--stats` for each article's reads, likes, shares, saves and comment count. Each call is $0.02. A call that could not be completed is free. Text and counts already saved are not fetched again. Install as an agent skill with `npx skills add data-x-api/wechat-article-export`, or run the script. Needs a [DataXAPI key](https://dataxapi.com/signin/?ref=gh-wechat-article-export-en) in `DATAXAPI_API_KEY`. Unofficial; public articles only, for personal research.
+
+## 按关键词找到的公众号文章，按号再查能补到什么？
+
+`compare.py` 单独输出核对表，不改 `export.py` 的存档。给一个关键词和一个公众号，用 Python 3.9+ 在仓库目录先算价。无需微信登录，只有加上 `--yes` 才会请求 DataXAPI。
+
+```sh
+python3 compare.py 具身智能 --name 36氪 --pages 2 --metrics 2
+python3 compare.py 具身智能 --name 36氪 --pages 2 --metrics 2 --out out/check --max-spend 0.06 --yes
+python3 compare.py 具身智能 --name 36氪 --pages 2 --metrics 2 --out out/check --max-spend 0.12 --yes
+```
+
+2026-12-21 按每次 $0.02 计，按词只查文章 1 页、查号 1 次、账号历史 2 页、取有编号和链接的前两篇的互动数据，最多 $0.12。已有原始编号用 `--id` 替换 `--name` 和名字，省一次查号。默认不取互动，`--search-pages` 指定关键词页数。重名或无唯一精确匹配时停在 `candidates.csv`，核实后用编号另开目录。
+
+| 文件 | 怎么读 |
+| --- | --- |
+| search.csv / account.csv | 关键词结果和该号历史分别保存。id 是文章编号，text 是摘要，url 是原文，published_at 是发布时间。 |
+| both.csv / account_only.csv | 凭 id 比较。后者只表示这几页搜索里没见到。literal_match 为 True 才表示标题或摘要含该连续词串，仍需复核相关性。 |
+| unmatched.csv | 该号列表缺编号，单独复核。搜索侧缺编号数量另报，可能影响交集。 |
+| metrics.csv | 按 id 和 url 接回阅读、点赞等。views_lower_bound 为 True 表示阅读数只有下界，缺失字段留白。 |
+
+**2026-12-21 Python 实跑。** 上例按词 38 篇，按号 32 + 40 篇，共同编号 0，仅按号 72 篇，其中标题或摘要含原词 0 篇，补了 2 篇互动。不能据此说漏掉 72 篇。第一次 $0.06 后暂停，第二次接着请求 3 次花 $0.06，再跑新增 0 次。公开回执只保留汇总。
+
+## 暂停和续取
+
+先把 [DataXAPI Key](https://dataxapi.com/zh/signin/?ref=gh-wechat-article-export) 放在环境变量 `DATAXAPI_API_KEY`。先不加 `--yes` 预览。确认后运行，按 Ctrl+C 或预算用完都可停止。保持同一账户、输入、页数与 `--out` 目录，按原命令重跑，只调高累计预算。每次请求带单价上限，未确认请求会预留该额度，23 小时内重用同一个请求标识。超时限先查用量。成功页先写入 `.pages.sqlite3`，表格按步骤生成。游标失效时保留原目录，另开目录从头取，排序可能变化。输出目录含原始数据和游标，请保密，同一时间只运行一个进程。表格里长编号按文本导入。
+
+## Offline checks
+
+`python3 -m unittest discover tests` uses synthetic records and a temporary folder. [Sample table](examples/account_only.csv) (synthetic). The live check used in-memory storage and retained only totals. Requests carry `X-Source: gh-wechat-article-export`. See [current prices](https://dataxapi.com/prices.json?ref=gh-wechat-article-export) and [API quickstart](https://dataxapi.com/docs/quickstart/?ref=gh-wechat-article-export).

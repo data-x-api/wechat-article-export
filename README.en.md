@@ -90,3 +90,7 @@ For example, up to 20 full texts over 2 pages of the list cost at most **$0.44**
 - Public articles only, for personal research and reference. Ask the author before republishing an article or using it commercially.
 - Offline tests: `python3 -m unittest discover tests`
 - Questions: open an issue or write to support@dataxapi.com. MIT License.
+
+## Check a keyword against an account's history
+
+Preview `python3 compare.py "具身智能" --name "36氪" --metrics 2` before adding `--yes`. Up to $0.12 for search, exact account lookup, two history pages and two engagement checks. Keep the same `--out` folder to resume. Compare article IDs in `both.csv` and `account_only.csv`. An account-only row can be unrelated. See the [field guide and run totals](README.md).

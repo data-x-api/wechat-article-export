@@ -58,3 +58,11 @@ description: 公众号历史文章批量导出：给公众号名字或 gh_ 编�
 
 - 只取公开发布的文章；导出的内容供个人研究和资料整理，转载或商用请先取得原作者授权。
 - 价格以 https://dataxapi.com/prices.json 为准。
+
+## 公众号按词找文章，再按号核对
+
+Use `compare.py` from this repository. Read the input and field guide in README.md. Preview without `--yes`, show the chosen input, page limits and maximum cost, and wait for approval. Use DATAXAPI_API_KEY from the environment. Never print it.
+
+wechat.posts.search → wechat.accounts.search (skip with --id) → wechat_mp.accounts.articles.list → optional wechat_mp.articles.metrics
+
+Use the same private output folder to resume. Stop on a rejected cursor or budget limit. Report the input type, pages actually read, counts per CSV, unresolved rows, total spend, remaining work and folder. Distinguish a partial page range from a complete export. Report only aggregates unless rows were requested.
