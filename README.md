@@ -16,6 +16,58 @@ python3 export.py 36氪 --limit 5 --full-text          # 先看最多花多少�
 python3 export.py 36氪 --limit 5 --full-text --yes    # 确认后真跑
 ```
 
+## 怎么把一个公众号的所有文章下载成 Markdown？
+
+给一个准确的号名，加 `--all`，脚本会从最新一页往前翻，保存公开文章的全文和一份按时间排序的 `index.csv`。下面把同一目录累计花费限制在 1 美元，想同时取阅读、点赞等数据就加 `--stats`。
+
+```bash
+python3 export.py 36氪 --all --max-spend 1 --yes
+```
+
+**想先知道有多少篇、全部取完要多少钱？** 先去掉 `--yes` 可以离线看上限。要数清篇数，用下面的命令只取目录。查号和翻页也占用预算，默认不取阅读量。账号标注的原创数与能导出的文章总数不同。
+
+```bash
+python3 export.py 36氪 --all --inventory --max-spend 1 --yes
+```
+
+目录读完会生成 `export/36氪/inventory.csv`，列出待处理的文章，终端显示篇数和按当前价格算出的累计费用上限。确认后去掉 `--inventory`，按需要调高 `--max-spend`。已取到的列表页直接复用。若预算只够读一部分，会报已知数量并说明后面还有未读页。
+
+- **暂停和续跑**。每取到一项就记录。按 Ctrl+C 或预算不足时保存目录，退出码为 1。保留整个文件夹，包括隐藏的 `.pages.sqlite3`，用同一把 Key 和相同目录再跑。预算按这个目录累计，调到 2 美元表示累计最多 2 美元。请一次只跑一个进程。
+- **更新**。整号走完后再跑会从最新一页开始，遇到上次已归档的文章就不再翻页。已取的正文和阅读数据直接复用。后来加 `--stats` 可以补以前没取的阅读数据。
+- **格式**。每篇 Markdown 保留原文链接和接口给出的图片链接、代码块和表格。图片不下载到本地。能辨认的制表符分列会转成表格，原文若只剩连续文字，请点原文核对排版。
+- **请求中断**。未确认的请求会预留单次最高费用，23 小时内重用原请求标识。超过时限先核对用量。翻页凭证失效后按提示再跑，会重新读取列表，已保存正文保留。输出含原文和凭证，请保密。
+
+### 真实运行 · 2026-12-23 北京时间
+
+用公开媒体号做了小额试跑。下面是终端节选，第一批 37 篇中取了 2 篇，尚未翻完历史页。
+
+```text
+$ python3 export.py 36氪 --all --max-spend 0.08 --yes
+整号归档，累计上限 $0.08，先查目录再取正文。
+账号标注原创 4899 篇，历史总数以目录为准。
+每页 $0.02，每篇最多 $0.02。剩余预算最多可取 2 篇（另计后续列表）。
+第 1 页，已见 37 篇，待处理 37 篇。
+已存 1 篇 · 有 · 乌兰察布，被互联网大厂「包场」了
+已存 2 篇 · 有 · 2026年中国量子科技产业研究报告丨36氪研究院
+目录累计（含预留）$0.08，已存 2 篇，已知待处理 35 篇，后续列表未读，总数未知
+调用 5 次，其中没取到 1 次，实际扣费 $0.0800
+
+$ python3 export.py 36氪 --all --max-spend 0.08 --yes
+目录累计（含预留）$0.08，已存 2 篇，已知待处理 35 篇，后续列表未读，总数未知
+调用 0 次，其中没取到 0 次，实际扣费 $0.0000
+```
+
+前两轮实际扣费合计 **$0.0800**。第一轮按号查找、读一页目录、取两篇正文。第二轮预算不变，读取本地进度就停了。两篇文件里分别保留了 23 和 79 个图片链接。
+
+随后把累计上限调到 $0.12，补取了两篇阅读数据，目录里的阅读数分别为 18,296 和 1,415。全文没有重取。
+
+```text
+$ python3 export.py 36氪 --all --stats --max-spend 0.12 --yes
+目录累计（含预留）$0.12，已存 2 篇，已知待处理 35 篇，后续列表未读，总数未知
+已存文章待补阅读数据 0 篇
+调用 2 次，其中没取到 0 次，实际扣费 $0.0400
+```
+
 ## 什么时候用 / 产出什么
 
 | 什么时候用 | 产出什么 |
@@ -23,7 +75,7 @@ python3 export.py 36氪 --limit 5 --full-text --yes    # 确认后真跑
 | 要把一个号最近的文章存下来做资料库、喂给 AI 读 | 每篇一个 Markdown（标题、发布时间、原文链接、全文）+ `index.csv` 目录 |
 | 盯几个同行号，看他们最近都写了什么 | 几个号各一个文件夹，`index.csv` 按发布时间排好，Excel 直接筛 |
 | 看每篇有多少阅读、点赞、分享、收藏、评论，找出哪些文章受欢迎 | 加 `--stats`，`index.csv` 里多出这些数字和取数时间，Excel 直接排序 |
-| 只要标题和链接，不要全文 | 不加 `--full-text`，每页 20 篇只花 $0.02 |
+| 只要标题和链接，不要全文 | 用普通分页，不加 `--full-text`，按页计价 |
 | 备份自己的号 | 全量 Markdown，断了重跑不重复花钱 |
 
 装成技能后可以这样说：
@@ -44,7 +96,7 @@ export/36氪/
 └── ...
 ```
 
-每篇 Markdown 开头是标题、公众号、发布时间和原文链接，下面是正文。不加 `--full-text` 时只有摘要。
+每篇 Markdown 开头是标题、公众号、发布时间和原文链接，下面是正文。普通分页不加 `--full-text` 时只有摘要。
 
 “全文”一列：`有`；`无`（没要全文，或这次没取到，加 `--full-text` 重跑会再试）；`没有文字`（文章只有图片等，没有文字）；`已删除`。后两种重跑不会再取。
 
@@ -52,7 +104,7 @@ export/36氪/
 
 ## 花多少钱
 
-每次调用 $0.02，没查成不扣费。
+2026-12-23 查号、列表、全文和阅读数据每次各 $0.02。整号模式开跑时读取[公开价目](https://dataxapi.com/prices.json?ref=gh-wechat-article-export)，普通分页按这个日期的单次上限保护。
 
 | 做什么 | 调用次数 |
 |---|---|
@@ -63,27 +115,27 @@ export/36氪/
 
 例：一个号导出 5 篇全文，$0.02 + $0.02 + 5 × $0.02 = **$0.14**。再加 `--stats`，多 5 × $0.02，一共 **$0.24**。跑之前会先打印最多花多少，加 `--yes` 才调用。
 
-**重跑不重复花钱：** 已经取到的全文和阅读数据不会再取。每取到一样就记一次，中途断了接着跑就行；断的那一刻正在取的那一次可能要重取，文章列表每次都要重新取。
+**普通分页重跑**。 已经取到的全文和阅读数据不会再取。每取到一样就记一次，中途断了接着跑就行；断的那一刻正在取的那一次可能要重取，文章列表每次都要重新取。
 
 翻很多页时花的主要是列表的钱，一个号要读多少页差别很大，见[真实读完一批号要花多少](https://dataxapi.com/zh/answers/export-wechat-history-articles/?ref=gh-wechat-article-export)。
 
-## 一次真实运行
+## 普通分页的真实运行
 
 2026-11-29（北京时间）。先导出 1 篇，再加上阅读数据导出 2 篇，最后原样重跑：
 
 ```text
 $ python3 export.py gh_240fbf8b33e4 --limit 1 --full-text --yes
-最多花 $0.04：1 个号，每个最多 1 页、1 篇全文，每次调用 $0.02；没查成不扣费
+最多花 $0.04：1 个号，每个最多 1 页、1 篇全文，每次调用 $0.02
 gh_240fbf8b33e4：新存或补全 1 篇，已有不重取 0 篇 → export/gh_240fbf8b33e4/
 调用 2 次，其中没取到 0 次，实际扣费 $0.0400
 
 $ python3 export.py gh_240fbf8b33e4 --limit 2 --full-text --stats --yes     # 第 1 篇只补阅读数据，不再取全文
-最多花 $0.10：1 个号，每个最多 1 页、2 篇全文、2 篇的阅读数据，每次调用 $0.02；没查成不扣费
+最多花 $0.10：1 个号，每个最多 1 页、2 篇全文、2 篇的阅读数据，每次调用 $0.02
 gh_240fbf8b33e4：新存或补全 2 篇，已有不重取 0 篇 → export/gh_240fbf8b33e4/
 调用 4 次，其中没取到 0 次，实际扣费 $0.0800
 
 $ python3 export.py gh_240fbf8b33e4 --limit 2 --full-text --stats --yes     # 再跑一遍：只取列表
-最多花 $0.10：1 个号，每个最多 1 页、2 篇全文、2 篇的阅读数据，每次调用 $0.02；没查成不扣费
+最多花 $0.10：1 个号，每个最多 1 页、2 篇全文、2 篇的阅读数据，每次调用 $0.02
 gh_240fbf8b33e4：新存或补全 0 篇，已有不重取 2 篇 → export/gh_240fbf8b33e4/
 调用 1 次，其中没取到 0 次，实际扣费 $0.0200
 ```
@@ -114,6 +166,9 @@ gh_240fbf8b33e4：新存或补全 0 篇，已有不重取 2 篇 → export/gh_24
 | 参数 | 默认 | 说明 |
 |---|---|---|
 | 公众号 | 必填 | 名字或 `gh_` 编号，可以给多个。名字要完全一样，不一样时会列出相近的，不会猜 |
+| `--all` | 关 | 一个号的可见历史全文，自动续跑和增量更新，不与 `--limit`、`--pages` 混用 |
+| `--max-spend USD` | 整号必填 | 此号输出目录的累计美元上限 |
+| `--inventory` | 关 | 仅配合 `--all`，读取目录并计算全文费用 |
 | `--pages N` | 1 | 每个号最多翻几页，从最新的开始 |
 | `--limit N` | 页数 × 20 | 每个号最多导出几篇，这也是“最多花多少”的封顶 |
 | `--full-text` | 关 | 每篇多调一次取全文 |
@@ -124,7 +179,7 @@ gh_240fbf8b33e4：新存或补全 0 篇，已有不重取 2 篇 → export/gh_24
 
 ## 想让 AI 帮你读一批号
 
-把下面这段发给 Claude Code、Codex 或 Cursor：
+可以这样告诉 AI 助手
 
 ```text
 读 https://github.com/data-x-api/wechat-article-export 的说明。
@@ -142,7 +197,7 @@ gh_240fbf8b33e4：新存或补全 0 篇，已有不重取 2 篇 → export/gh_24
 
 **Full instructions in English: [README.en.md](README.en.md).** Add `--lang en` for English messages, column names and Markdown labels.
 
-Export a WeChat Official Account's past articles to Markdown files and a CSV index, by account name or `gh_` ID. No QR login, no admin account, no cookies. One Python 3.9+ script with no dependencies; it prints the most a run can cost and calls nothing until you add `--yes`. Add `--stats` for each article's reads, likes, shares, saves and comment count. Each call is $0.02. A call that could not be completed is free. Text and counts already saved are not fetched again. Install as an agent skill with `npx skills add data-x-api/wechat-article-export`, or run the script. Needs a [DataXAPI key](https://dataxapi.com/signin/?ref=gh-wechat-article-export-en) in `DATAXAPI_API_KEY`. Unofficial; public articles only, for personal research.
+Export a WeChat Official Account's past articles to Markdown files and a CSV index, by account name or `gh_` ID. No QR login, no admin account, no cookies. One Python 3.9+ script with no dependencies; it prints the most a run can cost and calls nothing until you add `--yes`. Add `--stats` for each article's reads, likes, shares, saves and comment count. Use `--all --max-spend 1 --yes` for a resumable archive, or add `--inventory` to read and price the list first. Text and counts already saved are not fetched again. Install as an agent skill with `npx skills add data-x-api/wechat-article-export`, or run the script. Needs a [DataXAPI key](https://dataxapi.com/signin/?ref=gh-wechat-article-export-en) in `DATAXAPI_API_KEY`. Unofficial; public articles only, for personal research.
 
 ## 按关键词找到的公众号文章，按号再查能补到什么？
 

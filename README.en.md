@@ -2,7 +2,7 @@
 
 Export a WeChat Official Account's past articles without logging in, by the account's exact name or its `gh_` ID. No QR code, no Official Account of your own, no cookies. You get one Markdown file per article and a CSV index that opens in Excel, with read and like counts if you want them.
 
-It is one Python script (3.9 or later) with nothing to install, and an agent skill for Claude Code, Codex, Cursor and others. Articles stay in their original language; everything the script writes around them is in English with `--lang en`.
+Use Python 3.9 or later. Keep the repository files together. No additional packages are required. Articles stay in their original language; everything the script writes around them is in English with `--lang en`.
 
 [中文说明](README.md)
 
@@ -20,6 +20,14 @@ python3 export.py gh_240fbf8b33e4 --limit 3 --full-text --lang en --yes
 ```
 
 As an agent skill: `npx skills add data-x-api/wechat-article-export`, then ask for example "Export the last 3 articles of gh_240fbf8b33e4 in English, and tell me the most it can cost first".
+
+## Archive an entire account
+
+```bash
+python3 export.py 36氪 --all --max-spend 1 --lang en --yes
+```
+
+This reads the live catalog and saves every available article until the cumulative USD cap is reached. Add `--inventory` to fetch only the list and quote the rest first. Keep the directory including `.pages.sqlite3` private and rerun with the same key to resume. Raise the total cap as needed. Once complete, rerunning reads new articles up to the previous archive. Add `--stats` for counts. A paused run exits with code 1. Retry uncertain requests within 23 hours. An expired cursor requires reading list pages again.
 
 ## What you get
 
@@ -39,14 +47,14 @@ With `--stats`, `index.csv` also has reads, likes, shares, saves, the comment co
 
 ```text
 $ python3 export.py gh_240fbf8b33e4 --limit 3 --full-text --lang en --yes
-At most $0.08: accounts 1; for each, list pages up to 1, full texts up to 3. $0.02 a call. A call that could not be completed is free.
+At most $0.08: accounts 1; for each, list pages up to 1, full texts up to 3. $0.02 a call.
 gh_240fbf8b33e4: 3 saved or completed, 0 already there and not fetched again -> export/gh_240fbf8b33e4/
 Calls: 4, of which not answered with data: 0. Charged: $0.0800
 ```
 
 ## What it costs
 
-Every call is $0.02. [Current prices](https://dataxapi.com/prices.json)
+On 2026-12-23 each call was $0.02. [Current prices](https://dataxapi.com/prices.json?ref=gh-wechat-article-export-en)
 
 | What | Calls |
 |---|---|
@@ -55,11 +63,11 @@ Every call is $0.02. [Current prices](https://dataxapi.com/prices.json)
 | Full text (`--full-text`) | 1 per article |
 | Counts (`--stats`) | 1 per article |
 
-A call that could not be completed is free.
+
 
 For example, up to 20 full texts over 2 pages of the list cost at most **$0.44** with a `gh_` ID or **$0.46** with a name. Counts for the same 20 articles add at most $0.40. The script prints the most a run can cost before it calls anything.
 
-**Running it again:** text and counts you already have are not fetched again, and each is recorded as soon as it arrives. If a run is stopped, run the same command again: only the call that was under way may be paid for twice, and the list is always read again. You can also switch an earlier export between Chinese and English; the column names change and nothing you have is fetched again.
+**Running the page-limited mode again** — text and counts you already have are not fetched again, and each is recorded as soon as it arrives. If a run is stopped, run the same command again: only the call that was under way may be paid for twice, and the list is always read again. You can also switch an earlier export between Chinese and English; the column names change and nothing you have is fetched again.
 
 ## Options
 
@@ -78,7 +86,7 @@ For example, up to 20 full texts over 2 pages of the list cost at most **$0.44**
 
 **How do I export a WeChat Official Account's articles without logging in?** Give the script the account's exact name or `gh_` ID. It gets the articles through an API with your DataXAPI key, so it needs no WeChat login, QR code or Official Account of yours.
 
-**How far back can I go?** Articles are listed from newest to oldest. Raise `--pages` to go further back. The script stops at `--limit`, or when there are no more pages.
+**How far back can I go?** Articles are listed from newest to oldest. Use `--all` to archive the account, or raise `--pages` to go further back in page-limited mode. The script stops at `--limit`, or when there are no more pages.
 
 **Can I get the full text of one article from its URL?** This script exports by account. For a single URL, call the [article API](https://dataxapi.com/apis/wechat_mp/articles/get/?ref=gh-wechat-article-export-en) directly.
 

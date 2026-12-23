@@ -37,6 +37,7 @@ class Journal:
             self.db.execute("INSERT OR IGNORE INTO job VALUES (1, ?)", (signature,))
             self.db.execute("""CREATE TABLE IF NOT EXISTS pages
                 (request TEXT PRIMARY KEY, token TEXT, created REAL, cost TEXT, response TEXT)""")
+            self.db.execute("CREATE INDEX IF NOT EXISTS pages_cost ON pages(cost)")
         if self.db.execute("SELECT inputs FROM job").fetchone()[0] != signature:
             self.db.close()
             raise Stop("Different task or inputs. Use a new --out directory.")
@@ -44,7 +45,8 @@ class Journal:
 
     @property
     def total(self):
-        return sum((Decimal(r[0]) for r in self.db.execute("SELECT cost FROM pages")), Decimal(0))
+        return sum((Decimal(cost) * count for cost, count in
+                    self.db.execute("SELECT cost,count(*) FROM pages GROUP BY cost")), Decimal(0))
 
     def start(self, capability, params, price):
         request = json.dumps([capability, params], sort_keys=True)
@@ -70,7 +72,7 @@ class Journal:
     def finish(self, request, body):
         with self.db:
             # A replay can report zero even when the original request was billed.
-            amount = None if body.get("replayed") else body["meta"]["billing"].get("amount")
+            amount = None if body.get("replayed") or body["meta"].get("replayed") else body["meta"]["billing"].get("amount")
             self.db.execute("UPDATE pages SET cost=COALESCE(?,cost),response=? WHERE request=?",
                             (None if amount is None else str(amount), json.dumps(body), request))
 
@@ -164,7 +166,7 @@ SEARCH = "wechat.posts.search"
 LOOKUP = "wechat.accounts.search"
 HISTORY = "wechat_mp.accounts.articles.list"
 METRICS = "wechat_mp.articles.metrics"
-PRICES = dict.fromkeys([SEARCH, LOOKUP, HISTORY, METRICS], Decimal("0.02"))
+PRICES = dict.fromkeys([SEARCH, LOOKUP, HISTORY, METRICS], Decimal("0.02"))  # 2026-12-23
 
 
 def options(parser, argv):
