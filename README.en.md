@@ -29,6 +29,8 @@ python3 export.py 36氪 --all --max-spend 1 --lang en --yes
 
 This reads the live catalog and saves every available article until the cumulative USD cap is reached. Add `--inventory` to fetch only the list and quote the rest first. Keep the directory including `.pages.sqlite3` private and rerun with the same key to resume. Raise the total cap as needed. Once complete, rerunning reads new articles up to the previous archive. Add `--stats` for counts. A paused run exits with code 1. Retry uncertain requests within 23 hours. An expired cursor requires reading list pages again.
 
+If an article or its counts cannot be fetched, the archive continues and records it in `retry.csv`. Rerun with the same folder and options to retry those items first. Three consecutive misses pause the batch. Account and spending limits stop it immediately. Name lookup retries up to twice on temporary errors. To skip lookup, pass the original `gh_` ID.
+
 ## What you get
 
 ```text

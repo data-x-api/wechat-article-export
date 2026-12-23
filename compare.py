@@ -23,6 +23,10 @@ class Stop(Exception):
     pass
 
 
+class Unconfirmed(Stop):
+    """An old request cannot safely be sent again."""
+
+
 class Journal:
     """Persist each page and reserve its maximum cost before sending the request."""
 
@@ -60,7 +64,7 @@ class Journal:
             if saved and saved[3] is not None:
                 return request, None, json.loads(saved[3])
             if saved and time.time() - saved[1] > 23 * 3600:
-                raise Stop("Unconfirmed request older than 23h. Check usage before starting a new run.")
+                raise Unconfirmed("Unconfirmed request older than 23h. Check usage before starting a new run.")
             reserve = max(price, Decimal(saved[2])) if saved else price
             if self.total + reserve - (Decimal(saved[2]) if saved else 0) > self.limit:
                 raise Stop("Reached --max-spend. Raise the cumulative limit to continue.")
@@ -68,6 +72,11 @@ class Journal:
             self.db.execute("INSERT OR REPLACE INTO pages VALUES (?, ?, ?, ?, NULL)",
                             (request, token, saved[1] if saved else time.time(), str(reserve)))
         return request, token, None
+
+    def release(self, request):
+        with self.db:
+            self.db.execute("DELETE FROM pages WHERE request=? AND response IS NULL", (request,))
+        self.used.discard(request)
 
     def finish(self, request, body):
         with self.db:

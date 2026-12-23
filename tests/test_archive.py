@@ -130,3 +130,76 @@ class Archive(unittest.TestCase):
         self.assertEqual(self.execute(".06"), 1)
         self.assertEqual(len(self.sent), 4)
         self.assertEqual(set(self.rows()), {"a"})
+
+    def test_transient_article_skipped_then_retried_before_new_work(self):
+        self.answers += [page("a", "b", "c"), error("temporary"), article(), article(), article()]
+        self.assertEqual(self.execute(".06"), 1)
+        self.assertEqual(set(self.rows()), {"b"})
+        self.assertIn("这次没取到", (self.folder / "retry.csv").read_text())
+        self.assertEqual(self.execute(".10"), 0)
+        self.assertEqual(set(self.rows()), {"a", "b", "c"})
+        self.assertIn("%2Fa", self.sent[4].full_url)
+        self.assertIn("%2Fc", self.sent[5].full_url)
+        self.assertNotEqual(self.sent[2].get_header("Idempotency-key"), self.sent[4].get_header("Idempotency-key"))
+
+    def test_three_consecutive_misses_pause_and_next_run_finishes(self):
+        self.answers += [page("a", "b", "c", "d"), *[error("temporary") for _ in range(3)],
+                         *[article() for _ in range(4)]]
+        self.assertEqual(self.execute(".12"), 1)
+        self.assertIn("连续 3 篇", self.log.getvalue())
+        self.assertEqual(len(self.sent), 5)
+        self.assertEqual(self.execute(".12"), 0)
+        self.assertEqual(len(self.rows()), 4)
+
+    def test_account_failure_stops_immediately(self):
+        self.answers += [page("a", "b"), error("key_budget_exceeded")]
+        self.assertEqual(self.execute(".20"), 1)
+        self.assertEqual(len(self.sent), 3)
+        self.assertIn("含预留）$0.04", self.log.getvalue())
+        self.assertFalse((self.folder / "retry.csv").exists())
+
+    def test_stats_failure_is_retried_once_without_rebuying_text(self):
+        stats = {"data": {"item": {"metrics": {"views": 4}}}}
+        self.answers += [page("a", "b"), article(), error("temporary"), article(), stats, stats]
+        self.assertEqual(self.execute(".10", "--stats"), 1)
+        self.assertEqual(self.rows()["b"]["阅读"], "4")
+        self.assertEqual(len(self.sent), 6)
+        self.assertEqual(self.execute(".12", "--stats"), 0)
+        self.assertIn("/metrics?", self.sent[-1].full_url)
+        self.assertEqual(self.rows()["a"]["阅读"], "4")
+
+    def test_name_lookup_retries_then_suggests_original_id(self):
+        def temporary():
+            return app.HTTPError("u", 502, "", {}, io.BytesIO(b'{"code":"temporary","charged":false,"retry":"yes"}'))
+        self.answers = [temporary(), temporary(), temporary(), *self.answers, page("a"), article()]
+        self.assertEqual(self.execute(".06"), 1)
+        self.assertEqual(len(self.sent), 3)
+        self.assertIn("gh_", self.log.getvalue())
+        self.assertIn("含预留）$0", self.log.getvalue())
+        self.assertEqual(self.execute(".06"), 0)
+        self.assertEqual(self.rows()["a"]["全文"], "有")
+
+    def test_name_lookup_recovers_after_two_transient_errors(self):
+        self.answers = [OSError("network"), OSError("network"), *self.answers, page("a"), article()]
+        self.assertEqual(self.execute(".06"), 0)
+        self.assertEqual(len({req.get_header("Idempotency-key") for req in self.sent[:3]}), 1)
+        self.assertEqual(self.rows()["a"]["全文"], "有")
+
+    def test_permanent_single_miss_does_not_block_new_articles(self):
+        self.answers += [page("a", "b"), error("temporary"), article(),
+                         error("temporary"), page("c", "a", "b"), article(), article()]
+        self.assertEqual(self.execute(".12"), 1)
+        self.assertEqual(self.execute(".12"), 1)
+        self.assertEqual(set(self.rows()), {"b", "c"})
+        self.assertEqual(self.execute(".12"), 0)
+        self.assertEqual(set(self.rows()), {"a", "b", "c"})
+        self.assertEqual(len(self.sent), 8)
+
+    def test_expired_unknown_item_does_not_block_the_rest(self):
+        self.answers += [page("a", "b"), KeyboardInterrupt(), article()]
+        with patch.object(app.time, "time", return_value=0):
+            self.assertEqual(self.execute(".08"), 1)
+        self.assertEqual(self.execute(".08"), 1)
+        self.assertEqual(set(self.rows()), {"b"})
+        self.assertEqual(len(self.sent), 4)
+        self.assertIn("含预留）$0.08", self.log.getvalue())

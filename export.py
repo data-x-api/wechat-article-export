@@ -62,16 +62,26 @@ class CursorExpired(Exception):
     pass
 
 
+FATAL = {"unauthorized", "forbidden", "account_suspended", "key_scope_denied", "key_disabled",
+         "insufficient_balance", "max_price_exceeded", "key_budget_exceeded", "run_budget_exceeded",
+         "cost_cap_exceeded", "uncharged_cost_limit", "idempotency_conflict", "run_expired"}
+
+
 class ApiError(Exception):
     def __init__(self, message: str, gone: bool = False):
         super().__init__(message)
         self.gone = gone  # 查到了“没有这篇文章”，再查一次还是这样
 
 
+class AccountError(ApiError):
+    """The next item cannot succeed with this key or account either."""
+
+
 class Api:
     journal = None
     generation = 0
     original_count = None
+
     def __init__(self, key: str):
         self.key, self.calls, self.failed, self.charged = key, 0, 0, Decimal(0)
 
@@ -92,7 +102,8 @@ class Api:
             headers={"Authorization": f"Bearer {self.key}", "X-Source": source(), "User-Agent": source(),
                      "Idempotency-Key": token, "X-Max-Price": str(price)},
         )
-        for last in (False, True):
+        delays = (5, 12) if capability == SEARCH else (3,)
+        for attempt in range(len(delays) + 1):
             self.calls += 1
             try:
                 with urlopen(request, timeout=120) as response:
@@ -107,21 +118,37 @@ class Api:
                     answer = json.load(error)
                 except ValueError:
                     answer = {}
-                if not last and not answer.get("charged") and error.code in (429, 500, 502, 503, 504):
-                    time.sleep(3)
-                    continue
-                if self.journal and answer.get("code") == "cursor_expired" and answer.get("charged") is False:
-                    with self.journal.db:
-                        self.journal.db.execute("DELETE FROM pages WHERE request=?", (ref,))
+                finally:
+                    error.close()
+                code = answer.get("code")
+                message = answer.get(say("message_zh", "message")) or f"HTTP {error.code}"
+                terminal = code == "not_found" and capability in (ARTICLE, METRICS)
+                # Only a definite refusal releases the hold. Keep ambiguous calls under the same key.
+                released = answer.get("charged") is False and answer.get("retry") != "same_key" and not terminal
+                if released and self.journal:
+                    self.journal.release(ref)
+                if code in FATAL or error.code in (401, 402, 403):
+                    raise AccountError(message) from error
+                if self.journal and code == "cursor_expired" and released:
                     raise CursorExpired from error
+                retry = answer.get("retry") in ("yes", "once", "same_key") or error.code in (429, 500, 502, 503, 504)
+                if not terminal and retry and not answer.get("charged") and attempt < len(delays):
+                    time.sleep(max(delays[attempt], int(answer.get("retry_after_seconds") or 0)))
+                    if released:
+                        token = self.journal.start(capability, local, price)[1] if self.journal else str(uuid.uuid4())
+                        request.add_header("Idempotency-Key", token)
+                    continue
                 if self.journal and answer.get("code") == "not_found" and capability in (ARTICLE, METRICS):
                     self.journal.finish(ref, {"unavailable": answer.get("message") or "not_found",
                                               "meta": {"billing": {"amount": answer.get("amount") or "0"}}})
                 if answer.get("charged"):
                     self.charged += Decimal(str(answer.get("amount") or 0))
-                raise ApiError(answer.get(say("message_zh", "message")) or f"HTTP {error.code}", answer.get("code") == "not_found") from error
+                raise ApiError(message, code == "not_found") from error
             except (OSError, ValueError) as error:
                 self.failed += 1
+                if capability == SEARCH and attempt < len(delays):
+                    time.sleep(delays[attempt])
+                    continue
                 raise ApiError(say("连不上接口：", "could not reach the API: ") + str(error)) from error
         raise AssertionError
 
@@ -140,7 +167,13 @@ def resolve(api: Api, account: str) -> tuple[str, str]:
     """公众号名字换成原始编号。名字不完全一样时不猜，免得导出错的号。"""
     if account.startswith("gh_"):
         return account, account
-    items = api.call("wechat.accounts.search", query=account)["data"]["items"]
+    try:
+        items = api.call(SEARCH, query=account)["data"]["items"]
+    except AccountError:
+        raise
+    except ApiError as error:
+        raise ApiError(str(error) + say("。可直接把号名换成 gh_ 开头的原始编号再跑，跳过查号。",
+                                        ". Use the original gh_ ID instead of the name to skip lookup.")) from error
     matches = [item for item in items if item.get("name") == account and item.get("id")]
     if len(matches) == 1:
         api.original_count = (matches[0].get("ext") or {}).get("original_articles")
@@ -356,7 +389,7 @@ def archive_prices():
 
 
 def archive(api, args):
-    from compare import Journal, Stop, cell
+    from compare import Journal, Stop, Unconfirmed, cell
 
     account = args.accounts[0]
     safe = re.sub(r'[\\/:*?"<>|\s]+', "_", account)
@@ -371,15 +404,63 @@ def archive(api, args):
     db = log.db
     pending, seen, more, page_no = {}, set(), True, 0
     per_article = api.prices[ARTICLE] + (api.prices[METRICS] if args.stats else 0)
+    attempted = set()
+    consecutive = 0
+
+    def fetch_one(mark, item, stats_only=False):
+        nonlocal consecutive
+        attempted.add(mark)
+        try:
+            if stats_only and mark in rows:
+                rows[mark].update(read_stats(api, item["url"]))
+            else:
+                store_article(api, account, item, mark, rows, taken, folder, True, args.stats)
+        except AccountError:
+            raise
+        except (ApiError, Unconfirmed) as error:
+            # A saved body can be missing just its counts. Never ask for the body twice.
+            stats_only = stats_only or rows.get(mark, {}).get("全文") in ("有", NO_TEXT)
+            with db:
+                db.execute("INSERT OR REPLACE INTO missed VALUES (?,?,?)", (mark, json.dumps(item), int(stats_only)))
+            consecutive += 1
+            print(say(f"《{item.get('title')}》这次没取到：{error}",
+                      f"Could not fetch {item.get('title')} this time: {error}"), file=sys.stderr)
+            if consecutive >= 3:
+                raise Stop(say("连续 3 篇没取到，稍后重跑。", "Three consecutive failures. Retry later."))
+            return
+        consecutive = 0
+        with db:
+            db.execute("DELETE FROM missed WHERE id=?", (mark,))
+        print(say(f"已存 {len(rows)} 篇 · {rows[mark]['全文']} · {rows[mark]['标题']}",
+                  f"Saved {len(rows)} · {rows[mark]['标题']}"), flush=True)
+
     try:
         with db:
+            db.execute("CREATE TABLE IF NOT EXISTS missed (id TEXT PRIMARY KEY, item TEXT, stats_only INTEGER)")
+            db.execute("CREATE TABLE IF NOT EXISTS repair (generation INTEGER PRIMARY KEY)")
             db.execute("CREATE TABLE IF NOT EXISTS archive (generation INTEGER PRIMARY KEY, first_ids TEXT)")
             db.execute("CREATE TABLE IF NOT EXISTS inventory (generation INTEGER PRIMARY KEY)")
         previous = db.execute("SELECT generation,first_ids FROM archive ORDER BY generation DESC LIMIT 1").fetchone()
         api.generation = previous[0] + 1 if previous else 1
         boundary = set(json.loads(previous[1])) if previous else set()
         counted = db.execute("SELECT 1 FROM inventory WHERE generation=?", (api.generation,)).fetchone()
-        account_id, name = resolve(api, account)
+        account_id, _ = resolve(api, account)
+        if not args.inventory:
+            for mark, encoded, stats_only in db.execute("SELECT id,item,stats_only FROM missed ORDER BY rowid").fetchall():
+                if not stats_only or args.stats:
+                    fetch_one(mark, json.loads(encoded), stats_only)
+        if not args.inventory and previous and db.execute("SELECT 1 FROM repair WHERE generation=?", (previous[0],)).fetchone():
+            # The entire list was already scanned. A successful repair needs no new list.
+            # A persistently missing article must not prevent discovering newer posts.
+            repaired = attempted and not db.execute("SELECT 1 FROM missed").fetchone()
+            if repaired:
+                save_index(index, rows)
+            with db:
+                db.execute("DELETE FROM repair")
+            if repaired:
+                more = False
+                print(say(f"归档完成，目录 {index}", f"Archive complete: {index}"))
+                return
         cursor, first_ids = None, []
         while more:
             try:
@@ -403,7 +484,7 @@ def archive(api, args):
                 if mark in boundary:
                     more = False
                     continue
-                if mark in seen:
+                if mark in seen or mark in attempted:
                     continue
                 seen.add(mark)
                 old = rows.get(mark, {})
@@ -423,10 +504,8 @@ def archive(api, args):
             if args.inventory or (counted and more):
                 continue
             for mark, item in list(pending.items()):
-                store_article(api, name, item, mark, rows, taken, folder, True, args.stats)
+                fetch_one(mark, item)
                 del pending[mark]
-                print(say(f"已存 {len(rows)} 篇 · {rows[mark]['全文']} · {rows[mark]['标题']}",
-                          f"Saved {len(rows)} · {rows[mark]['标题']}"), flush=True)
             if more:
                 save_index(index, rows)
         if args.inventory:
@@ -448,16 +527,33 @@ def archive(api, args):
                       f"{len(pending)} pending, at most ${maximum} including spend so far. Remove --inventory to continue."))
             return
         if args.stats:
-            for row in rows.values():
-                if row["链接"] and row["全文"] != GONE and not row.get(STATS_AT):
-                    row.update(read_stats(api, row["链接"]))
+            for mark, row in rows.items():
+                if mark not in attempted and row["链接"] and row["全文"] != GONE and not row.get(STATS_AT):
+                    fetch_one(mark, {"url": row["链接"], "title": row["标题"]}, stats_only=True)
         save_index(index, rows)
+        gaps = db.execute("SELECT 1 FROM missed WHERE stats_only=0 OR ?", (args.stats,)).fetchone()
         with db:
             db.execute("INSERT INTO archive VALUES (?,?)", (api.generation, json.dumps(first_ids)))
+            if gaps:
+                db.execute("INSERT INTO repair VALUES (?)", (api.generation,))
+        if gaps:
+            raise Stop(say("已处理到目录末尾，仍有待补项目。", "Reached the end with missing items."))
         print(say(f"归档完成，目录 {index}", f"Archive complete: {index}"))
     finally:
         if not args.inventory and sys.exc_info()[0] is not None:
             save_index(index, rows)
+        missed = db.execute("SELECT item,stats_only FROM missed ORDER BY rowid").fetchall()
+        if missed or (folder / "retry.csv").exists():
+            with (folder / "retry.csv").open("w", encoding="utf-8-sig", newline="") as file:
+                writer = csv.writer(file)
+                writer.writerow(["title", "url", "step", "status"])
+                for encoded, stats_only in missed:
+                    item = json.loads(encoded)
+                    writer.writerow([cell(item.get("title")), cell(item.get("url")), "stats" if stats_only else "text",
+                                     say("这次没取到", "Not fetched this time")])
+        if missed:
+            print(say(f"这次没取到 {len(missed)} 篇，详见 retry.csv。原命令重跑优先补取，补阅读数据请保留 --stats。",
+                      f"{len(missed)} missing; see retry.csv. Rerun to retry first. Keep --stats for counts."))
         tail = say("，后续列表未读，总数未知", ", more pages not yet counted") if more else ""
         print(say(f"目录累计（含预留）${log.total}，已存 {len(rows)} 篇，已知待处理 {len(pending)} 篇",
                   f"Cumulative including holds ${log.total}, saved {len(rows)}, pending {len(pending)}") + tail)
