@@ -45,6 +45,7 @@ bypass-selection = true
 "compare.py" = "wechat_article_export/compare.py"
 
 # The page on PyPI is the README with the installed command in place of the file, and links that work from there.
+# Prices outside code go into code: PyPI sets what stands between two dollar signs as a formula.
 [tool.hatch.metadata.hooks.fancy-pypi-readme]
 content-type = "text/markdown"
 
@@ -85,3 +86,7 @@ replacement = '先算价'
 [[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
 pattern = 'cp \.env\.example \.env'
 replacement = 'echo "DATAXAPI_API_KEY=dx_..." >> .env'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(?ms)(\$\d(?:[\d.,]*\d)?)(?=[^`\n]*(?:`[^`\n]*`[^`\n]*)*$)(?=(?:(?!```).)*(?:```(?:(?!```).)*```(?:(?!```).)*)*\Z)'
+replacement = '`\1`'
