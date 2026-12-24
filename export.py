@@ -23,10 +23,21 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+class Stay(HTTPRedirectHandler):
+    """不跟跳转：urllib 跳到别的域名也会带着 Key。"""
+
+    def redirect_request(self, *_):
+        return None
+
+
+urlopen = build_opener(Stay).open
 
 API = "https://api.dataxapi.com/v1/"
-SOURCE = "gh-wechat-article-export"
+SOURCE = "gh-wechat-article-export"  # 也写进导出目录的进度里，换一种装法接着跑不会对不上
+CALLER = "pypi-wechat-article-export" if __package__ else SOURCE  # 从 PyPI 装的，来源另记
 LANG = "zh"  # --lang en 时是 "en"
 PRICE = Decimal("0.02")  # 2026-12-23，普通分页的离线预览及单次保护上限
 SEARCH = "wechat.accounts.search"
@@ -55,7 +66,7 @@ def say(chinese: str, english: str) -> str:
 
 
 def source() -> str:
-    return SOURCE + say("", "-en")
+    return CALLER + say("", "-en")
 
 
 class CursorExpired(Exception):
@@ -154,7 +165,7 @@ class Api:
 
 
 def load_env(path: Path) -> None:
-    """读脚本旁边的 .env（KEY=VALUE 一行一个），已经设了的环境变量优先。"""
+    """读 .env（KEY=VALUE 一行一个），已经设了的环境变量优先。"""
     if not path.exists():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -389,7 +400,10 @@ def archive_prices():
 
 
 def archive(api, args):
-    from compare import Journal, Stop, Unconfirmed, cell
+    if __package__:
+        from .compare import Journal, Stop, Unconfirmed, cell
+    else:
+        from compare import Journal, Stop, Unconfirmed, cell
 
     account = args.accounts[0]
     safe = re.sub(r'[\\/:*?"<>|\s]+', "_", account)
@@ -615,7 +629,8 @@ def main() -> int:
         print(say("这次没有调用任何接口。确认后加 --yes 再跑。", "Nothing was called. To run it, add --yes."))
         return 0
 
-    load_env(Path(__file__).with_name(".env"))
+    for file in (Path(".env"), Path(__file__).with_name(".env")):  # 当前文件夹的先，再是脚本旁边的
+        load_env(file)
     key = os.environ.get("DATAXAPI_API_KEY")
     if not key:
         sign_up = f"https://dataxapi.com/{say('zh/', '')}signin/?ref={source()}"
@@ -624,7 +639,10 @@ def main() -> int:
 
     api, failed = Api(key), False
     if args.all:
-        from compare import Stop
+        if __package__:
+            from .compare import Stop
+        else:
+            from compare import Stop
         try:
             archive(api, args)
         except (Stop, ApiError, KeyboardInterrupt, OSError, ValueError) as error:

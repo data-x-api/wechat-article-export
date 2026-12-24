@@ -13,9 +13,20 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+
+class Stay(HTTPRedirectHandler):
+    """Follow no redirect: urllib would take the key along to another host."""
+
+    def redirect_request(self, *_):
+        return None
+
+
+urlopen = build_opener(Stay).open
 
 SOURCE = "gh-wechat-article-export"
+CALLER = "pypi-wechat-article-export" if __package__ else SOURCE
 API = "https://api.dataxapi.com/v1/"
 
 
@@ -112,8 +123,8 @@ class Client:
         if self.calls:
             time.sleep(1.1)
         request = Request(API + endpoint.replace(".", "/") + "?" + urlencode(dict(params, view="full")),
-                          headers={"Authorization": "Bearer " + self.key, "X-Source": SOURCE,
-                                   "User-Agent": SOURCE, "X-Max-Price": str(price), "Idempotency-Key": token})
+                          headers={"Authorization": "Bearer " + self.key, "X-Source": CALLER,
+                                   "User-Agent": CALLER, "X-Max-Price": str(price), "Idempotency-Key": token})
         self.calls += 1
         try:
             with urlopen(request, timeout=120) as response:

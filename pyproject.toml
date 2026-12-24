@@ -1,0 +1,87 @@
+# The PyPI package: the same file as in this folder, with a command of its own.
+[build-system]
+requires = ["hatchling>=1.27", "hatch-fancy-pypi-readme>=24.1"]
+build-backend = "hatchling.build"
+
+[project]
+name = "wechat-article-export"
+version = "1.0.0"
+description = "公众号历史文章批量导出成 Markdown 和 CSV：给公众号名字就能跑，不用扫码、不用后台、不用 Cookie，可以整号归档、断点续跑。Export WeChat Official Account articles to Markdown and CSV from the command line, no login."
+dynamic = ["readme"]
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "DataXAPI (Aurevant LLC)", email = "support@dataxapi.com" }]
+keywords = ["公众号文章导出", "公众号历史文章", "微信公众号", "公众号批量下载", "wechat", "wechat article export", "wechat official account", "weixin", "gongzhonghao", "markdown", "csv", "dataxapi"]
+requires-python = ">=3.9"
+# Standard library only.
+dependencies = []
+classifiers = [
+  "Environment :: Console",
+  "Natural Language :: Chinese (Simplified)",
+  "Natural Language :: English",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3 :: Only",
+]
+
+[project.scripts]
+wechat-article-export = "wechat_article_export:main"
+wechat-article-compare = "wechat_article_export.compare:main"
+
+[project.urls]
+Homepage = "https://dataxapi.com/zh/answers/export-wechat-history-articles/?ref=pypi-wechat-article-export"
+Documentation = "https://dataxapi.com/zh/apis/wechat_mp/accounts/articles/list/?ref=pypi-wechat-article-export"
+Source = "https://github.com/data-x-api/wechat-article-export"
+Issues = "https://github.com/data-x-api/wechat-article-export/issues"
+Pricing = "https://dataxapi.com/pricing/?ref=pypi-wechat-article-export"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["LICENSE", "README.en.md", "README.md", "compare.py", "export.py"]
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true
+
+[tool.hatch.build.targets.wheel.force-include]
+"export.py" = "wechat_article_export/__init__.py"
+"compare.py" = "wechat_article_export/compare.py"
+
+# The page on PyPI is the README with the installed command in place of the file, and links that work from there.
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.en.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\(#([^)\s]+)\)'
+replacement = '](https://github.com/data-x-api/wechat-article-export#\1)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((?!https?://|mailto:)([^)\s]+)\)'
+replacement = '](https://github.com/data-x-api/wechat-article-export/blob/main/\1)'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\b(ref|button)=gh-wechat-article-export'
+replacement = '\1=pypi-wechat-article-export'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = 'git clone https://github\.com/data\-x\-api/wechat\-article\-export && cd wechat-article-export'
+replacement = 'pipx install wechat-article-export'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = 'python3 export\.py'
+replacement = 'wechat-article-export'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(python3 |(?<=`))compare\.py'
+replacement = 'wechat-article-compare'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '在仓库目录先算价'
+replacement = '先算价'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = 'cp \.env\.example \.env'
+replacement = 'echo "DATAXAPI_API_KEY=dx_..." >> .env'
