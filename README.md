@@ -16,6 +16,8 @@ python3 export.py 36氪 --limit 5 --full-text          # 先看最多花多少�
 python3 export.py 36氪 --limit 5 --full-text --yes    # 确认后真跑
 ```
 
+不想下载代码，装了 [uv](https://docs.astral.sh/uv/) 的直接 `uvx wechat-article-export 36氪 --limit 5 --full-text`，也可以 `pipx install wechat-article-export`，参数都一样。
+
 ## 怎么把一个公众号的所有文章下载成 Markdown？
 
 给一个准确的号名，加 `--all`，脚本会从最新一页往前翻，保存公开文章的全文和一份按时间排序的 `index.csv`。下面把同一目录累计花费限制在 1 美元，想同时取阅读、点赞等数据就加 `--stats`。
