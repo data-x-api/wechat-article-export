@@ -1,0 +1,202 @@
+"""Offline checks for archive reconciliation, including the real request journal."""
+import csv
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import reconcile as rc
+import export as ex
+
+
+def link(n=1, biz="MTIz"):
+    return f"http://mp.weixin.qq.com/s?__biz={biz}&mid=42&idx={n}&sn={'a'*32}"
+
+
+SHORT = "https://mp.weixin.qq.com/s/This_is_a_test-token"
+DAY = "2026-12-26"
+ROW = ["One", link(), DAY]
+
+
+class Check(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.old = self.write("old.csv", [ROW, ["Two", link(2), DAY], ["Three", link(3), DAY]])
+        self.new = self.write("new.csv", [ROW])
+        self.out = self.root / "output"
+        self.sent, self.answers = [], []
+        self.log = io.StringIO()
+        self.addCleanup(setattr, ex, "LANG", ex.LANG)
+        ex.LANG = "zh"
+        ban = patch("socket.socket", side_effect=AssertionError("unexpected network"))
+        ban.start()
+        self.addCleanup(ban.stop)
+
+    def write(self, name, rows, columns=("title", "url", "time")):
+        path = self.root / name
+        with path.open("w", encoding="utf-8-sig", newline="") as f:
+            csv.writer(f).writerows([columns, *rows])
+        return path
+
+    def plan(self):
+        return rc.reconcile(rc.load(self.old), rc.load(self.new))
+
+    def send(self, request, timeout):
+        self.assertIn("/wechat_mp/articles/get?", request.full_url)
+        self.assertEqual(request.get_header("X-max-price"), "0.02")
+        self.sent.append(request)
+        answer = self.answers.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return io.BytesIO(json.dumps({"data": {"item": {"text": answer}},
+                                      "meta": {"billing": {"amount": "0.02"}}}).encode())
+
+    def run_cli(self, *more, price="0.02"):
+        argv = ["reconcile.py", str(self.old), str(self.new), "--out", str(self.out), *more]
+        with patch.object(sys, "argv", argv), patch.dict(os.environ, {"DATAXAPI_API_KEY": "dummy"}), \
+                patch.object(ex, "archive_prices", return_value={ex.ARTICLE: Decimal(price)}) as catalog, \
+                patch.object(ex, "urlopen", self.send), patch.object(ex.time, "sleep"), \
+                redirect_stdout(self.log), redirect_stderr(self.log):
+            code = rc.main()
+            self.catalog_called = catalog.called
+            return code
+
+    def test_wechat_download_and_inventory(self):
+        url = (link() + "&scene=27#wechat_redirect").replace("&", "&amp;")
+        self.old = self.write("list.csv", [["One", url, DAY, 0, 1, 2, 3]],
+                              "title url time like_num read_num share_num comment_count".split())
+        self.new = self.write("inventory.csv", [["MTIz_42_1", "One", link().replace("http:", "https:")]],
+                              ["id", "title", "url"])
+        self.assertEqual(self.plan()[2], 1)
+
+    def test_werss_utc_and_english_index(self):
+        self.old = self.write("articles.csv", [["One", link(), "2026-12-25 16:05:01"]], ["标题", "链接", "发布时间"])
+        self.new = self.write("index.csv", [[DAY + " 00:05", "One", link(), "MTIz_42_1"]],
+                              ["Published (Beijing time)", "Title", "URL", "ID"])
+        self.assertEqual(self.plan()[2], 1)
+        self.assertEqual(rc.load(self.old)[0].date, "2026-12-26T00:05+08:00")
+
+    def test_exporter_json_ignores_unrelated_aid(self):
+        self.old.write_text(json.dumps([dict(aid="42_2", link=link(), title="One",
+                                             update_time=1798272000, _accountName="Media")]))
+        self.assertEqual(self.plan()[2], 1)
+        self.assertEqual(rc.load(self.old)[0].account, "Media")
+
+    def test_wechat2rss_long_link(self):
+        self.old.write_text("<rss><channel><title>Media</title><item><title>One</title><link>"
+                            + link().replace("&", "&amp;") + "</link><pubDate>Sat, 26 Dec 2026 11:33:00 +0800"
+                            "</pubDate></item></channel></rss>")
+        self.assertEqual(self.plan()[2], 1)
+
+    def test_wewe_all_formats_and_short_vs_long(self):
+        for text in [f"<rss><channel><item><title>One</title><link>{SHORT}</link></item></channel></rss>",
+                     f'<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>One</title><link href="{SHORT}"/>'
+                     '<updated>2026-12-26T02:00:00Z</updated></entry></feed>',
+                     json.dumps({"items": [{"url": SHORT, "title": "One", "date_modified": DAY}]})]:
+            self.old.write_text(text)
+            self.new = self.write("new.csv", [["One", SHORT + "?scene=42", DAY]])
+            self.assertEqual(self.plan()[2], 1)
+            self.new = self.write("new.csv", [ROW])
+            self.assertEqual(self.plan()[1:], ([], 0))
+
+    def test_folder_union_overlapping_inventory_and_chinese_index(self):
+        folder = self.root / "account"
+        folder.mkdir()
+        self.new = folder
+        self.write("account/index.csv", [ROW], ["标题", "链接", "发布时间"])
+        self.write("account/inventory.csv", [["MTIz_42_1", "One", link()], ["MTIz_42_2", "Two", link(2)]],
+                   ["id", "title", "url"])
+        report, missing, same = self.plan()
+        self.assertEqual((same, len(missing), len(report)), (2, 1, 3))
+
+    def test_invalid_lists(self):
+        for text in ("", "url,title\n", "???\nx", "<opml/>", "[]", "[{}]", "url,title\nbad,extra,x"):
+            self.new.write_text(text)
+            self.assertEqual(self.run_cli("--yes", "--max-spend", "1"), 1)
+            self.assertFalse(self.catalog_called)
+
+    def test_dates_and_scope(self):
+        self.new = self.write("new.csv", [["X", link(7), "2026-12-01"]])
+        with self.assertRaisesRegex(rc.Stop, "不重叠"):
+            self.plan()
+        self.new = self.write("new.csv", [["X", link(7, "MTI0"), DAY]])
+        self.assertEqual(self.plan()[1:], ([], 0))
+        self.new = self.write("new.csv", [["One", link(), DAY], ["Other", link(7), "2026-12-27"]])
+        self.old = self.write("old.csv", [ROW, ["Two", link(2), "2026-12-28"]])
+        self.assertEqual(self.plan()[1:], ([], 1))
+
+    def test_bad_target_prevents_false_gaps(self):
+        for bad in (SHORT, "", "https://example.org", link() + "&mid=77"):
+            self.new = self.write("new.csv", [ROW, ["Unknown", bad, DAY]])
+            self.assertEqual(self.plan()[1:], ([], 1))
+
+    def test_duplicate_conflict_and_incomplete_links(self):
+        self.old = self.write("old.csv", [ROW, ROW, ["Two", link(2), DAY], ["Changed", link(2), DAY],
+                                           ["Missing signature", link(3).split("&sn")[0], DAY],
+                                           ["Cut", "https://mp.weixin.qq.com/s?mid=42", DAY]])
+        report, missing, same = self.plan()
+        self.assertEqual((len(report), len(missing), same), (4, 0, 1))
+
+    def test_same_title_and_conflicting_id(self):
+        self.old = self.write("old.csv", [["One", link(2), DAY, "other"], ["One", link(), DAY, "MTIz_42_3"]],
+                              ["title", "url", "time", "id"])
+        self.assertEqual(self.plan()[1:], ([], 0))
+
+    def test_offline_preview_and_excel(self):
+        self.old = self.write("old.csv", [ROW, ["=1+1", link(2), DAY]])
+        before = self.old.read_bytes()
+        with patch.object(ex, "load_env", side_effect=AssertionError("read key")):
+            self.assertEqual(self.run_cli(), 0)
+        self.assertFalse(self.catalog_called)
+        self.assertEqual(self.old.read_bytes(), before)
+        report = (self.out / "report.csv").read_bytes()
+        self.assertTrue(report.startswith(b"\xef\xbb\xbf"))
+        self.assertIn(b"'=1+1", report)
+        self.assertIn("$0.02", self.log.getvalue())
+
+    def test_cannot_overwrite_inputs(self):
+        self.out = self.root
+        self.assertEqual(self.run_cli(), 1)
+        self.assertFalse((self.root / "report.csv").exists())
+
+    def test_confirm_and_budget(self):
+        with self.assertRaises(SystemExit) as error:
+            self.run_cli("--yes")
+        self.assertEqual(error.exception.code, 2)
+        self.assertEqual(self.run_cli("--yes", "--max-spend", ".039"), 1)
+        self.assertFalse(self.catalog_called)
+        self.assertEqual(self.run_cli("--yes", "--max-spend", ".5", price=".03"), 1)
+        self.assertFalse(self.sent)
+
+    def test_resume_only_confirmed_missing_and_reuse_key(self):
+        self.old = self.write("old.csv", [ROW, ["Two", link(2), DAY], ["Two", link(2)+"&scene=42", DAY],
+                                           ["Three", link(3), DAY], ["Review", SHORT, DAY]])
+        self.answers = ["body 2", KeyboardInterrupt(), "body 3"]
+        opts = ("--yes", "--max-spend", ".04")
+        self.assertEqual(self.run_cli(*opts), 1)
+        self.assertEqual(self.run_cli(*opts), 0)
+        self.assertEqual(self.run_cli(*opts), 0)
+        self.assertFalse(self.catalog_called)
+        self.assertEqual(len(self.sent), 3)
+        self.assertEqual(self.sent[1].get_header("Idempotency-key"), self.sent[2].get_header("Idempotency-key"))
+        urls = [parse_qs(urlsplit(r.full_url).query)["url"][0] for r in self.sent]
+        self.assertEqual([rc.identity(u)[0] for u in urls], ["MTIz_42_2", "MTIz_42_3", "MTIz_42_3"])
+        self.assertEqual(len(ex.read_index(self.out / "filled/index.csv")), 2)
+
+    def test_interrupt_after_response_before_file(self):
+        self.answers = ["body 2", "body 3"]
+        opts = ("--yes", "--max-spend", ".04")
+        with patch.object(ex, "save_index", side_effect=KeyboardInterrupt):
+            self.assertEqual(self.run_cli(*opts), 1)
+        self.assertEqual(self.run_cli(*opts), 0)
+        self.assertEqual(len(self.sent), 2)
