@@ -104,3 +104,52 @@ For example, up to 20 full texts over 2 pages of the list cost at most **$0.44**
 ## Check a keyword against an account's history
 
 Preview `python3 compare.py "具身智能" --name "36氪" --metrics 2` before adding `--yes`. Up to $0.12 for search, exact account lookup, two history pages and two engagement checks. Keep the same `--out` folder to resume. Compare article IDs in `both.csv` and `account_only.csv`. An account-only row can be unrelated. See the [field guide and run totals](README.md).
+
+## Which WeChat articles did I miss when moving an archive?
+
+Compare two local lists without a key or a network connection. “Present” means the entry appears on the new list, even if you saved only a summary. The check covers the supplied lists and does not inspect every Markdown file.
+
+Try the bundled [old list](examples/old.csv) and [new list](examples/new.csv). Save both under `examples/` if downloading separately. The installed command `wechat-article-reconcile` takes the same arguments.
+
+```sh
+python3 reconcile.py examples/old.csv examples/new.csv --out check --lang en
+```
+
+Offline run on 2026-12-26 with one public article removed, one duplicate and one title-only record added.
+
+```text
+report.csv 4 rows
+Old: 4 (1 duplicate rows). Present: 2. Missing: 1. Review: 1.
+Batch maximum $0.02. Report: check/report.csv
+Dates unavailable. Comparing lists by common articles only.
+No API calls.
+```
+
+### Which files can I use?
+
+Formats checked against public examples or export code on 2026-12-26. Select the same account and date range.
+
+| Source | File to save |
+|---|---|
+| WeRSS (we-mp-rss) | In export settings select “Excel列表” and unzip `articles.csv`. Its three columns 标题, 链接, 发布时间 use UTC. Add `--old-utc` if renamed. |
+| wechatDownload | Table export CSV with `title,url,time` as in the public samples. |
+| wechat-article-exporter | Choose JSON for articles and use the array in `微信公众号文章.json`. Save spreadsheets as UTF-8 CSV first. |
+| WeWe RSS / Wechat2RSS | Save a single account’s feed. Use RSS, Atom or JSON Feed for WeWe RSS, RSS XML for Wechat2RSS. Only included entries count. OPML lists subscriptions only. |
+| UTF-8 CSV | Use `title,url` or 标题,链接. Include `published_at` or 发布时间 where possible. Naive dates default to Beijing time. |
+
+Use the new account folder to combine `index.csv` and `inventory.csv`, or pass either file. An inventory can contain only pending entries and has no dates. Without comparable dates, a shared article from that account is needed to identify gaps. Disjoint date ranges stop the check.
+
+Open `check/report.csv` in Excel for decisions, reasons and record numbers (starting at 1 after the header). Long links match by `__biz + mid + idx`, regardless of tracking parameters. Short links match identical tokens only. Review conflicting records, mixed short and long links, and rows with only a local ID or title. A matching account, title and time cannot prove identity. Unclear entries in the new list can prevent automatic fills.
+
+### Fill only confirmed gaps
+
+Replace the paths below, review the report, then set `DATAXAPI_API_KEY` with a [DataXAPI key](https://dataxapi.com/signin/?ref=gh-wechat-article-export-en). Run the second command only after accepting the cumulative limit. Here it covers one article.
+
+```sh
+python3 reconcile.py articles.csv export/Media --out migration --lang en
+python3 reconcile.py articles.csv export/Media --out migration --lang en --max-spend 0.02 --yes
+```
+
+Only complete long links are submitted for full text. No account lookup or list requests. The [public price](https://dataxapi.com/prices.json?ref=gh-wechat-article-export-en) on 2026-12-26 was at most $0.02 per article. A batch over budget or a price increase stops the fill. Find Markdown and the full text status in `migration/filled/index.csv` and its folder. Neither input changes, so the report still describes the original lists.
+
+Resume with the same account, files, output folder and hidden `.pages.sqlite3`. Keep that folder private. Run one process at a time. Completed entries will be skipped. Check usage before handling unconfirmed requests older than 23 hours. A fresh directory has no record of past charges.

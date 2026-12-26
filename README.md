@@ -241,3 +241,52 @@ python3 compare.py 具身智能 --name 36氪 --pages 2 --metrics 2 --out out/che
 ## Offline checks
 
 `python3 -m unittest discover tests` uses synthetic records and a temporary folder. [Sample table](examples/account_only.csv) (synthetic). The live check used in-memory storage and retained only totals. Requests carry `X-Source: gh-wechat-article-export`. See [current prices](https://dataxapi.com/prices.json?ref=gh-wechat-article-export) and [API quickstart](https://dataxapi.com/docs/quickstart/?ref=gh-wechat-article-export).
+
+## 换工具后，怎么知道公众号旧库漏了哪些文章？
+
+把旧清单和新清单放在本机，就能离线核对并算出补全文的最高费用。**核对不用 Key，不联网。** “已有”表示新清单里有这篇文章，可能只有摘要。工具不会检查磁盘上每篇正文是否完整。
+
+先用[旧表](examples/old.csv)和[新表](examples/new.csv)试一次。仓库里已附这两个文件，单独下载时放进 `examples/`。也可使用安装包命令 `wechat-article-reconcile`，参数顺序相同。
+
+```sh
+python3 reconcile.py examples/old.csv examples/new.csv --out check
+```
+
+2026-12-26 离线实跑。样例从公开文章清单移除一条，另加一行重复和一条只剩标题的记录。
+
+```text
+report.csv 4 rows
+旧库 4 篇（另有重复 1 行），新库已有 2 篇，缺少 1 篇，自己看 1 篇。
+本批补取最多 $0.02。清单见 check/report.csv
+缺少日期范围，只能按两份清单中的共同文章核对。
+本次未调用接口。
+```
+
+### 旧工具里该导出哪个文件？
+
+以下按 2026-12-26 可见的导出代码或公开样例核对。一轮选同一个号、同一时段。用已有的文件即可。
+
+| 来源 | 旧清单怎么拿 |
+|---|---|
+| WeRSS（we-mp-rss） | 文章导出设置选“Excel列表”，解压取 `articles.csv`。三列“标题、链接、发布时间”的这个文件按 UTC 读，改名后加 `--old-utc`。 |
+| wechatDownload | 用“导出表格”保存的 CSV，支持公开样例的 `title,url,time` 列。 |
+| wechat-article-exporter | 导出文章时选 JSON，取 `微信公众号文章.json` 文章数组。Excel 表可另存为 UTF-8 CSV。 |
+| WeWe RSS / Wechat2RSS | 保存单号订阅的原始文件。前者支持 RSS、Atom、JSON Feed，后者支持 RSS XML。只核文件中列出的文章，OPML 只有订阅列表。 |
+| 普通 UTF-8 CSV | 提供“标题、链接”或 `title,url`，尽量加“发布时间”或 `published_at`。无时区默认北京时间。 |
+
+新清单优先用导出目录下的单号文件夹。会合并 `index.csv` 和 `inventory.csv`，也可直接给其中一张。`inventory.csv` 可能只列待处理项，且没有日期。没有可比日期时，至少要有同一公众号的共同文章才判缺。两边有日期却完全错开时会停止。
+
+在 Excel 打开 `check/report.csv`。每行列出类别、原因和来源记录序号（从 1 起，不含表头）。长链按 `__biz + mid + idx` 认文章，忽略分享参数。短链只能与相同短链直接匹配。只有标题、工具内部编号、长短链混用或信息冲突时看“自己看”，同号同名同时间也不猜。新表有无法辨认的链接时会保守处理。清单里的差异不代表公众号历史上所有漏文。
+
+### 怎么只补明确缺少的正文？
+
+把下方路径换成自己的。先核对，检查表里的“缺少”行，取得 [DataXAPI Key](https://dataxapi.com/zh/signin/?ref=gh-wechat-article-export) 并设置 `DATAXAPI_API_KEY`。仅在同意金额后运行第二行。示例累计上限 $0.02，只够 1 篇。
+
+```sh
+python3 reconcile.py articles.csv export/我的公众号 --out migration
+python3 reconcile.py articles.csv export/我的公众号 --out migration --max-spend 0.02 --yes
+```
+
+只用完整长链取正文，不重新查号或翻页。按 2026-12-26 [公开价目](https://dataxapi.com/prices.json?ref=gh-wechat-article-export)每篇上限 $0.02。整批超预算或单价上涨就停止。结果另存到 `migration/filled/`，查看 Markdown 和 `index.csv` 的“全文”列。旧表、新表保持原样，核对表比较的始终是原始输入。
+
+保留同一账户、输入、输出目录和隐藏的 `.pages.sqlite3`，一次只跑一个进程。中断后原命令重跑，已处理的不再花钱。超过 23 小时仍未确认的请求请先查用量。换目录会丢失续跑依据。请妥善保管输出目录。
