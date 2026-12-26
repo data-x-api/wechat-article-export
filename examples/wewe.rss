@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic links for the offline example only. -->
+<rss version="2.0">
+<channel>
+  <title>示例周刊</title>
+  <generator>WeWe-RSS</generator>
+  <item><title>本周要闻</title><link>https://mp.weixin.qq.com/s/OfflineExampleToken001</link><pubDate>Sat, 26 Dec 2026 09:00:49 +0800</pubDate></item>
+  <item><title>本周书单</title><link>https://mp.weixin.qq.com/s/OfflineExampleToken002</link><pubDate>Sat, 26 Dec 2026 09:00:49 +0800</pubDate></item>
+  <item><title>新展预告</title><link>https://mp.weixin.qq.com/s/OfflineExampleToken003</link><pubDate>Sat, 26 Dec 2026 11:00:10 +0800</pubDate></item>
+  <item><title>读者活动</title><link>https://mp.weixin.qq.com/s/OfflineExampleToken004</link><pubDate>Sat, 26 Dec 2026 12:00:20 +0800</pubDate></item>
+  <item><title>下周日程</title><link>https://mp.weixin.qq.com/s/OfflineExampleToken005</link><pubDate>Sat, 26 Dec 2026 13:00:00 +0800</pubDate></item>
+</channel>
+</rss>

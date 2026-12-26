@@ -256,37 +256,61 @@ python3 reconcile.py examples/old.csv examples/new.csv --out check
 
 ```text
 report.csv 4 rows
-旧库 4 篇（另有重复 1 行），新库已有 2 篇，缺少 1 篇，自己看 1 篇。
+旧库 4 篇（另有重复 1 行），已有 2 篇（标识 2，标题和时间 0），自己看 1 篇。
+缺少 1 篇，最多 $0.02。很可能缺 0 篇，另计最多 $0.00（--include-likely）。
 本批补取最多 $0.02。清单见 check/report.csv
 缺少日期范围，只能按两份清单中的共同文章核对。
 本次未调用接口。
 ```
 
-### 旧工具里该导出哪个文件？
+### 从 WeWe RSS 换过来，旧订阅全是短链怎么办？
 
-以下按 2026-12-26 可见的导出代码或公开样例核对。一轮选同一个号、同一时段。用已有的文件即可。
-
-| 来源 | 旧清单怎么拿 |
-|---|---|
-| WeRSS（we-mp-rss） | 文章导出设置选“Excel列表”，解压取 `articles.csv`。三列“标题、链接、发布时间”的这个文件按 UTC 读，改名后加 `--old-utc`。 |
-| wechatDownload | 用“导出表格”保存的 CSV，支持公开样例的 `title,url,time` 列。 |
-| wechat-article-exporter | 导出文章时选 JSON，取 `微信公众号文章.json` 文章数组。Excel 表可另存为 UTF-8 CSV。 |
-| WeWe RSS / Wechat2RSS | 保存单号订阅的原始文件。前者支持 RSS、Atom、JSON Feed，后者支持 RSS XML。只核文件中列出的文章，OPML 只有订阅列表。 |
-| 普通 UTF-8 CSV | 提供“标题、链接”或 `title,url`，尽量加“发布时间”或 `published_at`。无时区默认北京时间。 |
-
-新清单优先用导出目录下的单号文件夹。会合并 `index.csv` 和 `inventory.csv`，也可直接给其中一张。`inventory.csv` 可能只列待处理项，且没有日期。没有可比日期时，至少要有同一公众号的共同文章才判缺。两边有日期却完全错开时会停止。
-
-在 Excel 打开 `check/report.csv`。每行列出类别、原因和来源记录序号（从 1 起，不含表头）。长链按 `__biz + mid + idx` 认文章，忽略分享参数。短链只能与相同短链直接匹配。只有标题、工具内部编号、长短链混用或信息冲突时看“自己看”，同号同名同时间也不猜。没有链接时可提供公众号、发布时间和标题三列，target 列最多提示 5 条同名候选。新表有无法辨认的链接时会保守处理。清单里的差异不代表公众号历史上所有漏文。
-
-### 怎么只补明确缺少的正文？
-
-把下方路径换成自己的。先核对，检查表里的“缺少”行，取得 [DataXAPI Key](https://dataxapi.com/zh/signin/?ref=gh-wechat-article-export) 并设置 `DATAXAPI_API_KEY`。仅在同意金额后运行第二行。示例累计上限 $0.02，只够 1 篇。
+用[模拟的单号 RSS](examples/wewe.rss) 对照[带时间的新表](examples/index.csv)。两份样例只供离线演示，不要付费补取。下方是 2026-12-26 实跑输出。
 
 ```sh
-python3 reconcile.py articles.csv export/我的公众号 --out migration
-python3 reconcile.py articles.csv export/我的公众号 --out migration --max-spend 0.02 --yes
+python3 reconcile.py examples/wewe.rss examples/index.csv --out short-check
 ```
 
-只用完整长链取正文，不重新查号或翻页。按 2026-12-26 [公开价目](https://dataxapi.com/prices.json?ref=gh-wechat-article-export)每篇上限 $0.02。整批超预算或单价上涨就停止。结果另存到 `migration/filled/`，查看 Markdown 和 `index.csv` 的“全文”列。旧表、新表保持原样，核对表比较的始终是原始输入。
+```text
+report.csv 5 rows
+旧库 5 篇（另有重复 0 行），已有 3 篇（标识 0，标题和时间 3），自己看 1 篇。
+缺少 0 篇，最多 $0.00。很可能缺 1 篇，另计最多 $0.02（--include-likely）。
+本批补取最多 $0.00。清单见 short-check/report.csv
+本次未调用接口。
+```
 
-保留同一账户、输入、输出目录和隐藏的 `.pages.sqlite3`，一次只跑一个进程。中断后原命令重跑，已处理的不再花钱。超过 23 小时仍未确认的请求请先查用量。换目录会丢失续跑依据。请妥善保管输出目录。
+同在 9 点推送的《本周要闻》和《本周书单》靠标题分别对上。11 点的《新展预告》没有对应文章，列为“很可能缺”。12 点的《读者活动》可能改成了《周末读者活动》，留给你看。
+
+### 旧工具里该导出哪个文件？
+
+每次选同一个号、同一时段。2026-12-26 核对了以下导出代码或公开样例。
+
+| 来源 | 旧清单怎么拿 | 原文链接 |
+|---|---|---|
+| WeWe RSS | 保存单号 RSS、Atom 或 JSON Feed | [用文章编号生成短链](https://github.com/cooderl/wewe-rss/blob/e751c64294080d83deb1610d2667bed3cfa4b393/apps/server/src/feeds/feeds.service.ts#L200-L217) |
+| WeRSS（we-mp-rss） | 导出设置选“Excel列表”，解压取 `articles.csv`。三列“标题、链接、发布时间”按 UTC 读，改名后加 `--old-utc` | [微信读书来源生成短链](https://github.com/rachelos/we-mp-rss/blob/2b02560d58dde74f9ebef301a28239c8a29a1fcb/core/wx/model/weread_mp.py#L354-L365)，[导出保留库中原链接](https://github.com/rachelos/we-mp-rss/blob/2b02560d58dde74f9ebef301a28239c8a29a1fcb/core/exporter.py#L305-L311)。部分记录用采集时间，需核实发布时间 |
+| wechatDownload | “导出表格”的 CSV，含 `title,url,time` | [3 份公开 CSV](https://github.com/qiye45/wechatDownload/tree/33adf7186e9fd40c1c43df8615c8bcb3d193f39c/example)共 55 行都是长链 |
+| wechat-article-exporter | 导出文章 JSON，取 `微信公众号文章.json`。Excel 表可另存为 UTF-8 CSV | [原样导出](https://github.com/wechat-article/wechat-article-exporter/blob/590710b3d3cb049d0a9d31e264b6d6607b82236b/utils/exporter.ts#L44-L77)，[单篇输入](https://github.com/wechat-article/wechat-article-exporter/blob/590710b3d3cb049d0a9d31e264b6d6607b82236b/pages/dashboard/single.vue#L255-L287)可长可短 |
+| Wechat2RSS | 保存[单号订阅](https://wechat2rss.xlab.app/list/all/)的 RSS XML | 本次看到的机器之心、量子位、差评、新智元共 80 条均为长链 |
+| 普通 UTF-8 CSV | “标题、链接”或 `title,url`，加公众号和发布时间更好。无时区默认北京时间 | 两种都收 |
+
+新清单优先选单号文件夹，会合并 `index.csv` 和 `inventory.csv`。也可只给一张。短链跨格式核对要用带发布时间的 `index.csv`。`inventory.csv` 可能只列待处理项且没日期。订阅文件只覆盖里面列出的文章，OPML 只有账号。两边日期完全错开会停止。
+
+在 Excel 打开 `short-check/report.csv` 看原因和行号（从 1 起，不含表头）。长链按 `__biz + mid + idx` 匹配，短链按相同短码匹配。跨长短链只认**同号、两边各只有一篇同标题、时间相差不超过 60 秒**。标题只还原网页转义并去首尾空白。撞名、时间不明或附近有可能改名的文章都归“自己看”。
+
+新表没号名时，用共同文章标识或至少两组唯一的标题和时间推断同号。仍无法判断时，自己确认是同一号后可加 `--same-account`，不能覆盖相互冲突的号名或编号。
+
+为什么用 60 秒？新表只记到分钟。将上述 135 行的原时间转成分钟，最大差 59 秒。用模拟短链替代旧链接，按真实标题和时间对照，129 行匹配、错配 0 行，6 行重名留待核对。样本有重叠，未测独立导出时的时间偏差。
+
+### 怎么补正文，最多花多少？
+
+换成自己的路径，先看报告。“缺少”只补完整长链。“很可能缺”指旧短链落在新表时段内，找不到同标题，也没有时间相近、尚未匹配的疑似改名文章。**默认不补短链。** 确认愿意一起补才加 `--include-likely`。下面示例只允许累计花 $0.02。第二行需要设置 [DataXAPI Key](https://dataxapi.com/zh/signin/?ref=gh-wechat-article-export) 到 `DATAXAPI_API_KEY`。
+
+```sh
+python3 reconcile.py old.rss export/我的公众号 --out migration
+python3 reconcile.py old.rss export/我的公众号 --out migration --include-likely --max-spend 0.02 --yes
+```
+
+按 2026-12-26 [公开价目](https://dataxapi.com/prices.json?ref=gh-wechat-article-export)每篇最高 $0.02，不重新查号或翻页。整批超预算或单价上涨就停止。短链取回后再比标题和时间，不符或缺字段会记入 `migration/filled/mismatch.csv`，不写入正文库。核对发生在请求之后，仍要计入预算。
+
+查看 `migration/filled/index.csv` 的全文状态和同目录 Markdown。原表不变。保留同一账户、输入、输出目录和隐藏的 `.pages.sqlite3`，一次只跑一个进程。中断后原命令重跑，已处理的不重取。超过 23 小时仍未确认的请求先查用量。请妥善保管输出目录。

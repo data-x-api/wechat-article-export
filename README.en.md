@@ -119,37 +119,61 @@ Offline run on 2026-12-26 with one public article removed, one duplicate and one
 
 ```text
 report.csv 4 rows
-Old: 4 (1 duplicate rows). Present: 2. Missing: 1. Review: 1.
+Old: 4 (duplicates: 1). Present: 2 (ID: 2, title and time: 0). Review: 1.
+Missing: 1, up to $0.02. Likely: 0, up to $0.00 extra (--include-likely).
 Batch maximum $0.02. Report: check/report.csv
 Dates unavailable. Comparing lists by common articles only.
 No API calls.
 ```
 
-### Which files can I use?
+### Moving from WeWe RSS with only short links?
 
-Formats checked against public examples or export code on 2026-12-26. Select the same account and date range.
-
-| Source | File to save |
-|---|---|
-| WeRSS (we-mp-rss) | In export settings select “Excel列表” and unzip `articles.csv`. Its three columns 标题, 链接, 发布时间 use UTC. Add `--old-utc` if renamed. |
-| wechatDownload | Table export CSV with `title,url,time` as in the public samples. |
-| wechat-article-exporter | Choose JSON for articles and use the array in `微信公众号文章.json`. Save spreadsheets as UTF-8 CSV first. |
-| WeWe RSS / Wechat2RSS | Save a single account’s feed. Use RSS, Atom or JSON Feed for WeWe RSS, RSS XML for Wechat2RSS. Only included entries count. OPML lists subscriptions only. |
-| UTF-8 CSV | Use `title,url` or 标题,链接. Include `published_at` or 发布时间 where possible. Naive dates default to Beijing time. |
-
-Use the new account folder to combine `index.csv` and `inventory.csv`, or pass either file. An inventory can contain only pending entries and has no dates. Without comparable dates, a shared article from that account is needed to identify gaps. Disjoint date ranges stop the check.
-
-Open `check/report.csv` in Excel for decisions, reasons and record numbers (starting at 1 after the header). Long links match by `__biz + mid + idx`, regardless of tracking parameters. Short links match identical tokens only. Review conflicting records, mixed short and long links, and rows with only a local ID or title. A matching account, title and time cannot prove identity. If only those fields remain, the target column shows up to five same-title candidates for review. Unclear entries in the new list can prevent automatic fills.
-
-### Fill only confirmed gaps
-
-Replace the paths below, review the report, then set `DATAXAPI_API_KEY` with a [DataXAPI key](https://dataxapi.com/signin/?ref=gh-wechat-article-export-en). Run the second command only after accepting the cumulative limit. Here it covers one article.
+Compare this [sample feed](examples/wewe.rss) with a [dated index](examples/index.csv). Both use synthetic links for offline practice only. Do not fetch them. Actual output on 2026-12-26 follows.
 
 ```sh
-python3 reconcile.py articles.csv export/Media --out migration --lang en
-python3 reconcile.py articles.csv export/Media --out migration --lang en --max-spend 0.02 --yes
+python3 reconcile.py examples/wewe.rss examples/index.csv --out short-check --lang en
 ```
 
-Only complete long links are submitted for full text. No account lookup or list requests. The [public price](https://dataxapi.com/prices.json?ref=gh-wechat-article-export-en) on 2026-12-26 was at most $0.02 per article. A batch over budget or a price increase stops the fill. Find Markdown and the full text status in `migration/filled/index.csv` and its folder. Neither input changes, so the report still describes the original lists.
+```text
+report.csv 5 rows
+Old: 5 (duplicates: 0). Present: 3 (ID: 0, title and time: 3). Review: 1.
+Missing: 0, up to $0.00. Likely: 1, up to $0.02 extra (--include-likely).
+Batch maximum $0.00. Report: short-check/report.csv
+No API calls.
+```
 
-Resume with the same account, files, output folder and hidden `.pages.sqlite3`. Keep that folder private. Run one process at a time. Completed entries will be skipped. Check usage before handling unconfirmed requests older than 23 hours. A fresh directory has no record of past charges.
+Two different titles posted at 09:00 match separately. The 11:00 article is likely missing. A different title at 12:00 could be a rename, so it stays under Review.
+
+### Which files can I use?
+
+Select one account and the same dates. Export code and public examples checked on 2026-12-26.
+
+| Source | File | Link format |
+|---|---|---|
+| WeWe RSS | Save a single-account RSS, Atom or JSON Feed | Generates short links from article IDs |
+| WeRSS (we-mp-rss) | Select “Excel列表” and unzip `articles.csv`. Its three columns 标题, 链接, 发布时间 use UTC. If renamed, add `--old-utc`. | WeRead generates short links. The CSV preserves stored URLs. Some dates reflect collection time, so verify them. |
+| wechatDownload | Export table CSV with `title,url,time` | All 55 rows across three public samples used long links |
+| wechat-article-exporter | Export articles to `微信公众号文章.json` or save Excel as UTF-8 CSV | Retains supplied links. Single articles can use either form. |
+| Wechat2RSS | Save the RSS XML for one account | All 80 items across four sampled feeds used long links |
+| UTF-8 CSV | Use `title,url` or 标题,链接. Include account and published_at where possible. Naive dates default to Beijing time. | Both |
+
+For the new list use one account folder to combine `index.csv` and `inventory.csv`, or pass either file. For matching short to long links use a dated `index.csv`. Inventory can contain only pending entries and has no dates. A feed only covers included articles. OPML lists subscriptions only. Disjoint date ranges stop the check.
+
+Open `short-check/report.csv` for reasons and record numbers starting at 1 after the header. Long links match by `__biz + mid + idx`, short links by identical tokens. Across formats, the title must be unique on both lists for the same account and timestamps must be within 60 seconds. Only HTML entities and surrounding whitespace are normalized. Repeated titles, missing times and possible renames need review.
+
+If account names are missing, a shared article identifier or at least two unique title/time pairs suggest the same account. If you have independently confirmed the account, add `--same-account`. Conflicting account names or IDs still block the match.
+
+The index drops seconds. Across 135 public rows, the largest difference after truncation was 59 seconds. Replacing old links with synthetic short links yielded 129 matches, zero incorrect matches and six repeated titles for review. The samples overlap. This does not measure clock differences between independent exports.
+
+### Fill articles within a budget
+
+Use your own files and check the report first. By default only confirmed gaps with complete long links are fetched. A short link is likely missing if its timestamp falls within the new list, the title is absent and no unpaired nearby entry suggests a rename. Add `--include-likely` only if you want these too. The second command requires a [DataXAPI key](https://dataxapi.com/signin/?ref=gh-wechat-article-export-en) in `DATAXAPI_API_KEY` and caps cumulative spending at $0.02.
+
+```sh
+python3 reconcile.py old.rss export/Media --out migration --lang en
+python3 reconcile.py old.rss export/Media --out migration --lang en --include-likely --max-spend 0.02 --yes
+```
+
+The [public price](https://dataxapi.com/prices.json?ref=gh-wechat-article-export-en) on 2026-12-26 was at most $0.02 per article. No account lookup or list requests. A batch over budget or a price increase stops the fill. Returned short-link titles and dates are verified after the request. Missing or conflicting values go into `migration/filled/mismatch.csv` and are excluded from the archive. Include these requests in your budget.
+
+Check `migration/filled/index.csv` and its Markdown files. Neither input changes. Keep the same account, inputs, private output folder and hidden `.pages.sqlite3`. Use one process at a time and resume with the same command. Completed requests are skipped. Check usage for unconfirmed requests older than 23 hours.
