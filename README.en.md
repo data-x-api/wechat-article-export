@@ -139,7 +139,7 @@ Formats checked against public examples or export code on 2026-12-26. Select the
 
 Use the new account folder to combine `index.csv` and `inventory.csv`, or pass either file. An inventory can contain only pending entries and has no dates. Without comparable dates, a shared article from that account is needed to identify gaps. Disjoint date ranges stop the check.
 
-Open `check/report.csv` in Excel for decisions, reasons and record numbers (starting at 1 after the header). Long links match by `__biz + mid + idx`, regardless of tracking parameters. Short links match identical tokens only. Review conflicting records, mixed short and long links, and rows with only a local ID or title. A matching account, title and time cannot prove identity. Unclear entries in the new list can prevent automatic fills.
+Open `check/report.csv` in Excel for decisions, reasons and record numbers (starting at 1 after the header). Long links match by `__biz + mid + idx`, regardless of tracking parameters. Short links match identical tokens only. Review conflicting records, mixed short and long links, and rows with only a local ID or title. A matching account, title and time cannot prove identity. If only those fields remain, the target column shows up to five same-title candidates for review. Unclear entries in the new list can prevent automatic fills.
 
 ### Fill only confirmed gaps
 

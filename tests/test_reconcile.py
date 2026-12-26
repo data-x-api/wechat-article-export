@@ -152,6 +152,25 @@ class Check(unittest.TestCase):
                               ["title", "url", "time", "id"])
         self.assertEqual(self.plan()[1:], ([], 0))
 
+    def test_metadata_is_only_a_hint_even_when_unique(self):
+        self.old = self.write("old.csv", [["Media", DAY, "One"]], ["公众号", "发布时间", "标题"])
+        self.new = self.write("new.csv", [["Media", DAY, "One", link()]], ["account", "time", "title", "url"])
+        report, missing, same = self.plan()
+        self.assertEqual((missing, same), ([], 0))
+        self.assertEqual(report[0]["target"], "new.csv #1")
+        self.assertEqual(report[0]["status"], "自己看")
+        self.assertEqual(self.run_cli("--yes", "--max-spend", "1"), 0)
+        self.assertFalse(self.catalog_called)
+
+    def test_unconfirmed_request_expires_without_resending(self):
+        self.answers = [KeyboardInterrupt()]
+        opts = ("--yes", "--max-spend", ".04")
+        with patch.object(ex.time, "time", return_value=1):
+            self.assertEqual(self.run_cli(*opts), 1)
+        self.assertEqual(self.run_cli(*opts), 1)
+        self.assertEqual(len(self.sent), 1)
+        self.assertIn("23h", self.log.getvalue())
+
     def test_offline_preview_and_excel(self):
         self.old = self.write("old.csv", [ROW, ["=1+1", link(2), DAY]])
         before = self.old.read_bytes()

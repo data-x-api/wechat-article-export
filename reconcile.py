@@ -127,6 +127,15 @@ def feed(text):
                "date": node.findtext("{*}pubDate") or node.findtext("{*}published") or node.findtext("{*}updated")}
 
 
+def recognized(names):
+    fields = set(names)
+    title = fields & {"标题", "文章标题", "title"}
+    identity_fields = fields & {"url", "link", "链接", "原文链接", "文章链接", "编号", "id", "article_id"}
+    account = fields & {"公众号", "公众号名称", "account", "_accountname"}
+    published = fields & {"发布时间", "published_at", "time", "date", "update_time", "publish_time"}
+    return bool(title and (identity_fields or (account and published)))
+
+
 def read(path, utc=False):
     with path.open(encoding="utf-8-sig", newline="") as f:
         start = f.read(4096).lstrip()
@@ -145,10 +154,7 @@ def read(path, utc=False):
             headers = [s.strip().lower() for s in data.fieldnames or []]
             if not headers:
                 return
-            if len(headers) != len(set(headers)) or not (
-                set(headers) & {"标题", "文章标题", "title"} and
-                set(headers) & {"url", "link", "链接", "原文链接", "文章链接", "编号", "id", "article_id"}
-            ):
+            if len(headers) != len(set(headers)) or not recognized(headers):
                 raise Stop(say("无法识别列，请提供标题和链接：", "Expected title and URL columns in ") + path.name)
             if path.name.lower() == "articles.csv" and headers == ["标题", "链接", "发布时间"]:
                 utc = True
@@ -157,8 +163,7 @@ def read(path, utc=False):
             if None in row or (isinstance(data, csv.DictReader) and None in row.values()):
                 raise Stop(say("列数不一致：", "Malformed row in ") + f"{path.name} #{i}")
             fields = {k.strip().lower(): v for k, v in row.items()}
-            if not set(fields) & {"标题", "文章标题", "title"} or not set(fields) & {
-                    "url", "link", "链接", "原文链接", "文章链接", "编号", "id", "article_id"}:
+            if not isinstance(data, csv.DictReader) and not recognized(fields):
                 raise Stop(say("未识别文章字段", "Unknown article fields"))
             yield article(f"{path.name} #{i}", fields, zone)
 
@@ -237,9 +242,12 @@ def reconcile(old, new):
         else:
             status, why = say("缺少", "Missing"), say("同号清单内没有该长链标识", "Article key absent from same account list")
             missing.append(a)
+        candidates = matches or titles.get(a.title, [])[:5]
+        if not matches and candidates:
+            why += say("，同名候选见 target 列", ". See target for possible title matches")
         report.append(dict(status=status, reason=why, source=", ".join(x.source for x in copies),
                            title=a.title, url=a.link, account=a.account, published=a.date,
-                           target=", ".join(x.source for x in matches or titles.get(a.title, [])[:5])))
+                           target=", ".join(x.source for x in candidates)))
     return report, missing, same
 
 
