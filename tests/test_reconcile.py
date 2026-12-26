@@ -58,7 +58,8 @@ class Check(unittest.TestCase):
         answer = self.answers.pop(0)
         if isinstance(answer, BaseException):
             raise answer
-        return io.BytesIO(json.dumps({"data": {"item": {"text": answer}},
+        item = answer if isinstance(answer, dict) else {"text": answer}
+        return io.BytesIO(json.dumps({"data": {"item": item},
                                       "meta": {"billing": {"amount": "0.02"}}}).encode())
 
     def run_cli(self, *more, price="0.02"):
@@ -219,3 +220,102 @@ class Check(unittest.TestCase):
             self.assertEqual(self.run_cli(*opts), 1)
         self.assertEqual(self.run_cli(*opts), 0)
         self.assertEqual(len(self.sent), 2)
+
+    def short_lists(self, more_old=(), more_new=()):
+        self.old = self.write("old.csv", [
+            ["Start", SHORT+"1", DAY+" 08:00:59"],
+            ["Gap", SHORT+"2", DAY+" 10:00:00"],
+            ["End", SHORT+"3", DAY+" 12:00:00"], *more_old])
+        self.new = self.write("index.csv", [
+            ["Start", link(1), DAY+" 08:00"], ["End", link(3), DAY+" 12:00"], *more_new])
+
+    def methods(self):
+        return [r["method"] for r in self.plan()[0]]
+
+    def test_unique_short_migration_and_concurrent_push(self):
+        self.short_lists([["  A &amp; B ", SHORT+"4", DAY+" 08:00:30"]],
+                         [["A & B", link(4), DAY+" 08:00"]])
+        self.assertEqual(self.methods(), ["title_time", "likely", "title_time", "title_time"])
+        self.assertEqual(self.plan()[0][3]["target"], "index.csv #3")
+
+    def test_only_strip_edges_and_decode_entities(self):
+        for other in ("a B", "A  B", "A B！"):
+            self.short_lists([["A B", SHORT+"4", DAY+" 09:00"]], [[other, link(4), DAY+" 09:00"]])
+            self.assertEqual(self.methods()[-1], "review")
+
+    def test_repeated_titles_both_sides(self):
+        self.short_lists([["Start", SHORT+"4", DAY+" 11:00"]])
+        self.assertEqual(self.methods()[0], "review")
+        self.assertEqual(self.methods()[-1], "review")
+        self.short_lists(more_new=[["End", link(4), DAY+" 11:00"]])
+        self.assertEqual(self.methods()[2], "review")
+
+    def test_no_time_or_outside_target_span(self):
+        for time in ("", DAY, DAY+" 07:00", DAY+" 13:00"):
+            self.short_lists([["Another", SHORT+"4", time]])
+            self.assertEqual(self.methods()[-1], "review")
+
+    def test_same_account_and_one_minute_boundary(self):
+        for seconds, expected in (("09:01:00", "title_time"), ("09:01:01", "review")):
+            self.old = self.write("a.csv", [["One", SHORT, DAY+" "+seconds, "Media"]],
+                                  ["title", "url", "time", "account"])
+            self.new = self.write("b.csv", [["One", link(), DAY+" 09:00", "Media"]],
+                                  ["title", "url", "time", "account"])
+            self.assertEqual(self.methods(), [expected])
+        self.new = self.write("new.csv", [["One", link(), DAY+" 09:01", "Other"]],
+                              ["title", "url", "time", "account"])
+        self.assertEqual(rc.reconcile(rc.load(self.old), rc.load(self.new), True)[2], 0)
+        self.new = self.write("new.csv", [["One", link(), DAY+" 09:01"]])
+        self.assertEqual(self.methods(), ["review"])
+        self.assertEqual(rc.reconcile(rc.load(self.old), rc.load(self.new), True)[2], 1)
+
+    def test_rename_or_same_push_already_paired(self):
+        self.short_lists(more_new=[["New title", link(4), DAY+" 10:01"]])
+        self.assertEqual(self.methods()[1], "review")
+        self.short_lists([["Same push", SHORT+"4", DAY+" 10:00"]],
+                         [["Same push", link(4), DAY+" 10:00"]])
+        self.assertEqual(self.methods()[1], "likely")
+
+    def test_one_unmatched_short_target_only_affects_its_neighbors(self):
+        self.old = self.write("old.csv", [["Far", link(2), DAY+" 09:00"],
+                                          ["Near", link(3), DAY+" 10:00"]])
+        self.new = self.write("new.csv", [["Another", link(1), DAY+" 08:00"],
+                                          ["Unknown", SHORT, DAY+" 10:00:34"]])
+        self.assertEqual(self.methods(), ["missing", "review"])
+
+    def test_opt_in_and_combined_cap(self):
+        self.short_lists([["Long", link(4), DAY+" 11:00"]])
+        self.answers = ["full text", dict(title="Gap", published_at=DAY+"T02:00:59Z", text="short body")]
+        opts = ("--yes", "--max-spend", ".02")
+        self.assertEqual(self.run_cli("--include-likely", *opts), 1)
+        self.assertFalse(self.catalog_called)
+        self.assertEqual(self.run_cli(*opts), 0)
+        self.assertEqual(len(self.sent), 1)
+        self.assertNotIn(SHORT, self.sent[0].full_url)
+        more = ("--yes", "--include-likely", "--max-spend", ".04")
+        self.assertEqual(self.run_cli(*more), 0)
+        self.assertEqual(self.run_cli(*more), 0)
+        self.assertFalse(self.catalog_called)
+        self.assertEqual(len(self.sent), 2)
+        self.assertEqual(parse_qs(urlsplit(self.sent[-1].full_url).query)["url"], [SHORT+"2"])
+        self.assertEqual(len(ex.read_index(self.out / "filled/index.csv")), 2)
+
+    def test_likely_default_is_offline(self):
+        self.short_lists()
+        self.assertEqual(self.run_cli("--yes", "--max-spend", "1"), 0)
+        self.assertFalse(self.catalog_called)
+        self.assertIn("很可能缺 1 篇", self.log.getvalue())
+        self.assertIn("本批补取最多 $0.00", self.log.getvalue())
+
+    def test_postcheck_rejects_wrong_title_time_and_missing_metadata(self):
+        self.short_lists()
+        for i, (title, stamp) in enumerate([("Wrong", DAY+" 10:00"), ("Gap", DAY+" 10:01:01"), ("Gap", "")]):
+            self.out = self.root / str(i)
+            self.answers = [dict(title=title, published_at=stamp, text="incorrect")]
+            opts = ("--yes", "--include-likely", "--max-spend", ".02")
+            self.assertEqual(self.run_cli(*opts), 1)
+            self.assertEqual(self.run_cli(*opts), 1)
+            self.assertEqual(len(self.sent), i+1)
+            self.assertTrue((self.out / "filled/mismatch.csv").exists())
+            self.assertFalse((self.out / "filled/index.csv").exists())
+            self.assertFalse(list((self.out / "filled").glob("*.md")))
