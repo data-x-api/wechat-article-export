@@ -19,6 +19,8 @@ To run it you need a DataXAPI key: [sign up](https://dataxapi.com/signin/?ref=gh
 python3 export.py gh_240fbf8b33e4 --limit 3 --full-text --lang en --yes
 ```
 
+Without downloading the code: `uvx wechat-article-export gh_240fbf8b33e4 --limit 3 --full-text --lang en` with [uv](https://docs.astral.sh/uv/), or `pipx install wechat-article-export`. Same options.
+
 As an agent skill: `npx skills add data-x-api/wechat-article-export`, then ask for example "Export the last 3 articles of gh_240fbf8b33e4 in English, and tell me the most it can cost first".
 
 ## Archive an entire account
