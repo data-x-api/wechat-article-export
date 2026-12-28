@@ -40,6 +40,7 @@ SOURCE = "gh-wechat-article-export"  # 也写进导出目录的进度里，换�
 CALLER = "pypi-wechat-article-export" if __package__ else SOURCE  # 从 PyPI 装的，来源另记
 LANG = "zh"  # --lang en 时是 "en"
 PRICE = Decimal("0.02")  # 2026-12-23，普通分页的离线预览及单次保护上限
+TRIAL = Decimal("0.10")  # 注册送的
 SEARCH = "wechat.accounts.search"
 HISTORY = "wechat_mp.accounts.articles.list"
 ARTICLE = "wechat_mp.articles.get"
@@ -172,6 +173,26 @@ def load_env(path: Path) -> None:
         name, sep, value = line.strip().partition("=")
         if sep and name and not name.startswith("#"):
             os.environ.setdefault(name.strip(), value.strip().strip('"').strip("'"))
+
+
+def balance_of(api: Api) -> Decimal | None:
+    """账户余额，查它不收费。查不到就当不知道，照原计划跑。"""
+    try:
+        with urlopen(Request(API + "account", headers={"Authorization": f"Bearer {api.key}", "User-Agent": source()}), timeout=20) as response:
+            return Decimal(json.load(response)["data"]["balance"])
+    except (OSError, ValueError, KeyError, TypeError, ArithmeticError):
+        return None
+
+
+def within(money: Decimal, accounts: list[str], pages: int, articles: int, each: int) -> tuple[int, int] | None:
+    """钱不够取全时，每个号最多翻几页、取最新的几篇。一篇都放不下返回 None。"""
+    lookups = sum(not a.startswith("gh_") for a in accounts)
+    for turns in (pages, 1):
+        left = money - PRICE * (lookups + len(accounts) * turns)
+        fit = int(left // (PRICE * each * len(accounts))) if left > 0 else 0
+        if fit:
+            return turns, min(articles, fit)
+    return None
 
 
 def resolve(api: Api, account: str) -> tuple[str, str]:
@@ -625,7 +646,11 @@ def main() -> int:
             + (f", full texts up to {articles}" if args.full_text else "") + (f", counts for up to {articles}" if args.stats else "")
             + f". ${PRICE} a call. (2026-12-23).",
         ))
+    each = args.full_text + args.stats
     if not args.yes:
+        if not args.all and each and most > TRIAL and (fit := within(TRIAL, args.accounts, args.pages, articles, each)):
+            print(say(f"注册送的 ${TRIAL} 不够取全，会先取每个号最新的 {fit[1]} 篇；充值后再跑同一条命令，接着取剩下的。",
+                      f"The ${TRIAL} of free trial credit is not enough for all of it: the newest {fit[1]} of each account come first. Add credit and run the same command again for the rest."))
         print(say("这次没有调用任何接口。确认后加 --yes 再跑。", "Nothing was called. To run it, add --yes."))
         return 0
 
@@ -651,6 +676,12 @@ def main() -> int:
                 message = say("已到累计预算上限，提高 --max-spend 后续跑。", message)
             print(say("已暂停，请在同一目录继续。", "Paused. Resume in the same directory."), message, file=sys.stderr)
             failed = True
+    short = False
+    if not args.all and each and (money := balance_of(api)) is not None and money < most:
+        if fit := within(money, args.accounts, args.pages, articles, each):
+            args.pages, articles, short = *fit, True
+            print(say(f"余额 ${money:.2f} 不够取全，这次先取每个号最新的 {articles} 篇。",
+                      f"The balance of ${money:.2f} is not enough for all of it. This run gets the newest {articles} of each account."))
     for account in ([] if args.all else args.accounts):
         try:
             export(api, account, args.pages, articles, args.full_text, args.out, args.stats)
@@ -658,6 +689,9 @@ def main() -> int:
             print(f"{account}{say('：', ': ')}{error}", file=sys.stderr)
             failed = True
     print(say(f"调用 {api.calls} 次，其中没取到 {api.failed} 次，实际扣费 ${api.charged:.4f}", f"Calls: {api.calls}, of which not answered with data: {api.failed}. Charged: ${api.charged:.4f}"))
+    if short and not failed:
+        print(say("要剩下的：充值后再跑同一条命令，会重新读一次目录，已存的文章不再收费。https://dataxapi.com/zh/console/billing/",
+                  "For the rest: add credit and run the same command again. It reads the list once more; articles already saved are not charged again. https://dataxapi.com/console/billing/"))
     return 1 if failed else 0
 
 

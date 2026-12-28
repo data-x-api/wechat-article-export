@@ -69,6 +69,8 @@ On 2026-12-23 each call was $0.02. [Current prices](https://dataxapi.com/prices.
 
 For example, up to 20 full texts over 2 pages of the list cost at most **$0.44** with a `gh_` ID or **$0.46** with a name. Counts for the same 20 articles add at most $0.40. The script prints the most a run can cost before it calls anything.
 
+With less credit than a run needs, the newest articles that fit come first. The $0.10 of trial credit gets 4 full texts with a `gh_` ID, or 3 with a name. Add credit and run the same command again: saved articles are not charged again, only the lookup and the list.
+
 **Running the page-limited mode again** — text and counts you already have are not fetched again, and each is recorded as soon as it arrives. If a run is stopped, run the same command again: only the call that was under way may be paid for twice, and the list is always read again. You can also switch an earlier export between Chinese and English; the column names change and nothing you have is fetched again.
 
 ## Options

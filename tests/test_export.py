@@ -59,6 +59,57 @@ class ExportTest(unittest.TestCase):
             self.assertEqual(len(list((Path(folder) / "gh_test").glob("*.md"))), 5)
             self.assertFalse((Path(folder) / "gh_test" / "index.csv.tmp").exists())
 
+    def run_main(self, *arguments, balance="0.10", yes=True):
+        """用假接口跑一遍命令：返回退出码、说了什么、取了几篇全文。"""
+        texts = []
+
+        class Fake(export.Api):
+            def call(self, capability, **params):
+                self.calls += 1
+                self.charged += export.PRICE
+                if capability == export.SEARCH:
+                    return {"data": {"items": [{"id": "gh_test", "name": params["query"]}]}}
+                if capability == export.ARTICLE:
+                    texts.append(params["url"])
+                    return {"data": {"item": {"text": "正文"}}}
+                return {"data": {"items": [{"id": str(n), "title": f"第 {n} 篇", "url": f"https://mp.weixin.qq.com/s/{n}", "published_at": "2026-11-27T00:03:00Z"} for n in range(10)]}, "page": {}}
+
+        money = None if balance is None else export.Decimal(balance)
+        said = io.StringIO()
+        with mock.patch.object(export, "Api", Fake), mock.patch.object(export, "balance_of", return_value=money), \
+                mock.patch.dict(os.environ, {"DATAXAPI_API_KEY": "dx_test"}), mock.patch("sys.stdout", said), \
+                mock.patch.object(sys, "argv", ["export.py", *arguments, *(["--yes"] if yes else [])]):
+            code = export.main()
+        return code, said.getvalue(), len(texts)
+
+    def test_the_trial_credit_finishes_a_smaller_export_and_the_rest_follows(self):
+        with tempfile.TemporaryDirectory() as folder:
+            command = ("某个号", "--limit", "5", "--full-text", "--out", folder)
+            code, said, texts = self.run_main(*command, balance="0.10")
+            self.assertEqual((code, texts), (0, 3))
+            self.assertIn("余额 $0.10 不够取全，这次先取每个号最新的 3 篇", said)
+            self.assertIn("充值后再跑同一条命令", said)
+            self.assertIn("实际扣费 $0.1000", said)
+            code, said, texts = self.run_main(*command, balance="5")
+            self.assertEqual((code, texts), (0, 2))
+            self.assertNotIn("不够取全", said)
+
+    def test_the_quote_without_a_key_says_what_the_trial_credit_gets(self):
+        self.assertIn("注册送的 $0.10 不够取全，会先取每个号最新的 3 篇", self.run_main("某个号", "--limit", "5", "--full-text", yes=False)[1])
+        self.assertNotIn("注册送的", self.run_main("某个号", "--limit", "3", "--full-text", yes=False)[1])
+
+    def test_an_unknown_or_empty_balance_changes_nothing(self):
+        for balance in (None, "0"):
+            with tempfile.TemporaryDirectory() as folder:
+                code, said, texts = self.run_main("gh_test", "--limit", "5", "--full-text", "--out", folder, balance=balance)
+                self.assertEqual((code, texts), (0, 5))
+                self.assertNotIn("不够取全", said)
+
+    def test_how_much_fits(self):
+        self.assertEqual(export.within(export.Decimal("1"), ["gh_a"], 5, 100, 1), (5, 45))
+        self.assertEqual(export.within(export.Decimal("0.10"), ["gh_a"], 5, 100, 1), (1, 4))
+        self.assertIsNone(export.within(export.Decimal("0.05"), ["号"], 1, 5, 1))
+
     def test_an_article_without_text_is_paid_for_once_and_a_failed_one_is_tried_again(self):
         class Fake:
             def __init__(self, fail=False):
