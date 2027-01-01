@@ -113,6 +113,14 @@ Preview `python3 compare.py "具身智能" --name "36氪" --metrics 2` before ad
 
 Compare two local lists without a key or a network connection. “Present” means the entry appears on the new list, even if you saved only a summary. The check covers the supplied lists and does not inspect every Markdown file.
 
+**Compare a CSV from the [web exporter](https://dataxapi.com/tools/wechat-article-export/?ref=gh-wechat-article-export).** For a pipx install, check your version with `pipx list`. With 1.1.2 or later, keep the original headers. Use an index covering the same account and dates. This command only writes a local report.
+
+```sh
+wechat-article-reconcile web.csv index.csv --out web-check --lang en
+```
+
+The checker reads `Published (Beijing)` and `发布时间（北京）` in Beijing time and respects explicit offsets. If publication times disagree, it stops and identifies the row. On 1.1.1, rename the web date column to `published_at` in a **copy** and leave off `--old-utc`. The `title,url,time` headers below belong to the sample file. Your web CSV can keep its column order.
+
 Try the bundled [old list](examples/old.csv) and [new list](examples/new.csv). Save both under `examples/` if downloading separately. The installed command `wechat-article-reconcile` takes the same arguments.
 
 ```sh

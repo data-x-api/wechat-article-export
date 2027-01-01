@@ -248,6 +248,14 @@ python3 compare.py 具身智能 --name 36氪 --pages 2 --metrics 2 --out out/che
 
 把旧清单和新清单放在本机，就能离线核对并算出补全文的最高费用。**核对不用 Key，不联网。** “已有”表示新清单里有这篇文章，可能只有摘要。工具不会检查磁盘上每篇正文是否完整。
 
+**核对网页导出的 CSV。** 用 pipx 安装的，先用 `pipx list` 查看版本。用 1.1.2 及以上版本，直接把[网页导出的表](https://dataxapi.com/zh/tools/wechat-article-export/?ref=gh-wechat-article-export)和同一个号、同一时段的索引放在一起。下面的命令只生成本地报告。
+
+```sh
+wechat-article-reconcile web.csv index.csv --out web-check
+```
+
+`发布时间（北京）` 和 `Published (Beijing)` 两列按北京时间读，带时区的值按所标时区换算。多列发布时间不一致时会停在对应行，请先核对来源。还在用 1.1.1 时，只在副本里把网页时间列改名为 `published_at`，不要加 `--old-utc`。下例的 `title,url,time` 是样例表头，无需照着重排网页表格。
+
 先用[旧表](examples/old.csv)和[新表](examples/new.csv)试一次。仓库里已附这两个文件，单独下载时放进 `examples/`。也可使用安装包命令 `wechat-article-reconcile`，参数顺序相同。
 
 ```sh
