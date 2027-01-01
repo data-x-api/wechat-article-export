@@ -15,6 +15,7 @@ import csv
 import json
 import os
 import re
+import shlex
 import sys
 import time
 import uuid
@@ -495,7 +496,7 @@ def archive(api, args):
             if repaired:
                 more = False
                 print(say(f"归档完成，目录 {index}", f"Archive complete: {index}"))
-                return
+                return account_id, index, rows
         cursor, first_ids = None, []
         while more:
             try:
@@ -574,6 +575,7 @@ def archive(api, args):
         if gaps:
             raise Stop(say("已处理到目录末尾，仍有待补项目。", "Reached the end with missing items."))
         print(say(f"归档完成，目录 {index}", f"Archive complete: {index}"))
+        return account_id, index, rows
     finally:
         if not args.inventory and sys.exc_info()[0] is not None:
             save_index(index, rows)
@@ -596,6 +598,18 @@ def archive(api, args):
             missing = sum(bool(r["链接"]) and r["全文"] != GONE and not r.get(STATS_AT) for r in rows.values())
             print(say(f"已存文章待补阅读数据 {missing} 篇", f"Saved articles missing counts: {missing}"))
         db.close()
+
+
+def next_check(account_id, index, rows, page_price):
+    """只接续成功归档的目录。不复制 Key，也不写名单。"""
+    if not re.fullmatch(r"gh_[a-zA-Z0-9_]+", account_id) or not rows or not all(row.get("发布时间") for row in rows.values()):
+        return
+    path = shlex.quote(str(index.resolve())) if os.name != "nt" else '"' + str(index.resolve()) + '"'
+    command = f"uvx social-media-monitor@1.1.1 only-new --from-export {path} {account_id} --yes"
+    print(say("下次只取新增文章目录（在这里运行）：", "Next time, get new article listings only (run here): ") + command)
+    print(say(f"一个号每天查一次，每次一页，30 天约 ${30 * page_price}。没有新文章也查一页 ${page_price}，多翻一页另计 ${page_price}。",
+              f"One account checked once daily for 30 days at one page per check: ${30 * page_price}. "
+              f"Each page costs ${page_price}, even on days without new posts."))
 
 
 def usd_limit(value):
@@ -662,14 +676,14 @@ def main() -> int:
         print(say(f"缺 DATAXAPI_API_KEY。到这里注册领 Key，可免费试用：{sign_up}", f"DATAXAPI_API_KEY is missing. Sign up for a key here (free to try): {sign_up}"), file=sys.stderr)
         return 2
 
-    api, failed = Api(key), False
+    api, failed, finished = Api(key), False, None
     if args.all:
         if __package__:
             from .compare import Stop
         else:
             from compare import Stop
         try:
-            archive(api, args)
+            finished = archive(api, args)
         except (Stop, ApiError, KeyboardInterrupt, OSError, ValueError) as error:
             message = str(error)
             if "Reached --max-spend" in message:
@@ -689,6 +703,8 @@ def main() -> int:
             print(f"{account}{say('：', ': ')}{error}", file=sys.stderr)
             failed = True
     print(say(f"调用 {api.calls} 次，其中没取到 {api.failed} 次，实际扣费 ${api.charged:.4f}", f"Calls: {api.calls}, of which not answered with data: {api.failed}. Charged: ${api.charged:.4f}"))
+    if finished:
+        next_check(*finished, api.prices[HISTORY])
     if short and not failed:
         print(say("要剩下的：充值后再跑同一条命令，会重新读一次目录，已存的文章不再收费。https://dataxapi.com/zh/console/billing/",
                   "For the rest: add credit and run the same command again. It reads the list once more; articles already saved are not charged again. https://dataxapi.com/console/billing/"))

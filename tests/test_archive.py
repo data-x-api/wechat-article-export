@@ -62,6 +62,20 @@ class Archive(unittest.TestCase):
     def rows(self):
         return app.read_index(self.folder / "index.csv")
 
+    def test_print_only_after_a_complete_export(self):
+        self.answers += [page("1"), article()]
+        self.assertEqual(self.execute(".20", "--inventory"), 0)
+        self.assertNotIn("only-new", self.log.getvalue())
+        self.assertEqual(self.execute(".20"), 0)
+        lines = self.log.getvalue().splitlines()
+        self.assertIn("实际扣费", lines[-3])
+        self.assertIn("social-media-monitor@1.1.1 only-new --from-export", lines[-2])
+        self.assertIn("index.csv", lines[-2])
+        self.assertIn("gh_demo --yes", lines[-2])
+        self.assertIn("30 天约 $0.60", lines[-1])
+        self.assertIn("没有新文章也查一页 $0.02", lines[-1])
+        self.assertFalse((self.folder / "gh_demo.txt").exists())
+
     def test_budget_interrupt_and_incremental_after_full_walk(self):
         self.answers += [page("2", "1", cursor="b"), article(), KeyboardInterrupt(), article(),
                          page("1", "0"), article(), page("3", "2", cursor="c"), article(), page("3", cursor="d")]
