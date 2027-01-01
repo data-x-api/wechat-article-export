@@ -29,6 +29,7 @@ else:
 say = ex.say
 LONG = re.compile(r"([A-Za-z0-9+/]+={0,2})_([0-9]+)_([0-9]+)")
 HOST = "mp.weixin.qq.com"
+WEB_DATES = ("发布时间（北京）", "published (beijing)")
 WINDOW = 60  # index.csv stores Beijing time to the minute.
 
 
@@ -113,9 +114,21 @@ def article(source, row, zone):
     link = pick("url", "link", "链接", "原文链接", "文章链接")
     title = title_text(pick("title", "标题", "文章标题"))
     account = pick("_accountname", "account", "公众号", "公众号名称")
-    raw = pick("发布时间", "published (beijing time)", "published_at", "update_time",
-               "time", "publish_time", "date_published", "date_modified", "date")
-    dt = timestamp(raw, zone)
+    names = (*WEB_DATES, "发布时间", "published (beijing time)", "published_at", "update_time",
+             "time", "publish_time", "date_published", "date_modified", "date")
+    raw, dt = "", None
+    for name in names:
+        value = pick(name)
+        if not value:
+            continue
+        parsed = timestamp(value, ex.CHINA if name in WEB_DATES else zone)
+        if not raw:
+            raw, dt = value, parsed
+        # JSON Feed may include a separate modification time.
+        elif name == "date_modified" and pick("date_published"):
+            continue
+        elif dt is None or parsed != dt:
+            raise Stop(say("发布时间列冲突：", "Conflicting publication dates in ") + source)
     date = dt.isoformat(timespec="minutes") if dt else ""
     seconds = int(dt.timestamp()) if dt and (":" in raw or raw.isdigit()) else None
     key, fetch = identity(link)
@@ -155,7 +168,7 @@ def recognized(names):
     title = fields & {"标题", "文章标题", "title"}
     identity_fields = fields & {"url", "link", "链接", "原文链接", "文章链接", "编号", "id", "article_id"}
     account = fields & {"公众号", "公众号名称", "account", "_accountname"}
-    published = fields & {"发布时间", "published_at", "time", "date", "update_time", "publish_time"}
+    published = fields & {*WEB_DATES, "发布时间", "published_at", "time", "date", "update_time", "publish_time"}
     return bool(title and (identity_fields or (account and published)))
 
 

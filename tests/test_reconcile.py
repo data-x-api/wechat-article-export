@@ -80,6 +80,60 @@ class Check(unittest.TestCase):
                               ["id", "title", "url"])
         self.assertEqual(self.plan()[2], 1)
 
+    def test_web_export_beijing_columns(self):
+        self.new = self.write("target.csv", [["One", link(), "2026-12-25T16:05:23Z"]])
+        for headers in (["发布时间（北京）", "位置", "标题", "链接", "摘要"],
+                        ["Published (Beijing)", "Place", "Title", "Link", "Digest"]):
+            with self.subTest(header=headers[0]):
+                self.old = self.write("web.csv", [[DAY + " 00:05", "1", "One", SHORT, ""]], headers)
+                original = self.old.read_bytes()
+                for _ in range(2):
+                    self.assertEqual(self.run_cli("--same-account", "--old-utc"), 0)
+                    with (self.out / "report.csv").open(encoding="utf-8-sig") as f:
+                        row, = csv.DictReader(f)
+                    self.assertEqual(row["published"], DAY + "T00:05:00+08:00")
+                    self.assertEqual(row["status"], "已有（标题和时间）")
+                self.assertEqual(self.old.read_bytes(), original)
+                self.assertFalse(self.sent)
+
+    def test_publish_dates_empty_equivalent_and_legacy(self):
+        cols = ["title", "url", "发布时间（北京）", "Published (Beijing)", "published_at"]
+        target = self.write("target.csv", [
+            ["One", link(), " ", DAY + " 00:05", "2026-12-25T16:05:00Z"],
+            ["Two", link(2), DAY + " 00:05", DAY + "T01:05:00+09:00", "2026-12-25 16:05"],
+            ["Three", link(3), "", "", "2026-12-25T16:05:00"],
+            ["Four", link(4), "", "", ""],
+        ], cols)
+        self.assertEqual([a.published for a in rc.load(target, utc=True)], [DAY + "T00:05:00+08:00"] * 3 + [""])
+        self.assertEqual(rc.load(self.old)[0].published, DAY)
+        no_time = self.write("plain.csv", [["One", link()]], ["title", "url"])
+        self.assertEqual(rc.load(no_time)[0].published, "")
+        feed = self.root / "feed.json"
+        feed.write_text(json.dumps({"items": [{"url": link(), "title": "One",
+                                              "date_published": DAY, "date_modified": "2026-12-27"}]}))
+        self.assertEqual(rc.load(feed)[0].published, DAY)
+
+    def test_time_conflicts_stop_before_any_fetch(self):
+        for other in ("Published (Beijing)", "published_at", "发布时间", "time", "date_modified"):
+            for side in ("old", "new"):
+                with self.subTest(other=other, side=side):
+                    bad = self.write("bad.csv", [["One", link(), DAY + " 10:00", DAY + " 10:01"]],
+                                     ["title", "url", "发布时间（北京）", other])
+                    with patch.object(self, side, bad):
+                        self.assertEqual(self.run_cli("--yes", "--max-spend", "1"), 1)
+                        self.assertIn("bad.csv #1", self.log.getvalue())
+                        self.assertFalse(self.catalog_called)
+                        self.assertFalse(self.sent)
+                        self.assertFalse(self.out.exists())
+
+    def test_web_short_link_with_duplicate_titles_needs_review(self):
+        self.old = self.write("old.csv", [["One", SHORT, DAY + " 18:30"]],
+                              ["title", "url", "Published (Beijing)"])
+        self.new = self.write("new.csv", [["One", link(i), DAY + " 18:30"] for i in (1, 2)])
+        self.assertEqual(self.run_cli("--yes", "--max-spend", "1", "--same-account", "--include-likely"), 0)
+        self.assertFalse(self.sent)
+        self.assertIn("自己看 1", self.log.getvalue())
+
     def test_werss_utc_and_english_index(self):
         self.old = self.write("articles.csv", [["One", link(), "2026-12-25 16:05:01"]], ["标题", "链接", "发布时间"])
         self.new = self.write("index.csv", [[DAY + " 00:05", "One", link(), "MTIz_42_1"]],
